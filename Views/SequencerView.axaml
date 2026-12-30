@@ -52,10 +52,8 @@
           <views:HelpBadge Topic="sequencer.notes" Margin="16,0,0,0" />
         </WrapPanel>
 
-        <Button Grid.Column="1" Content="Save song" VerticalAlignment="Top" Margin="12,0,0,0"
-                Command="{Binding Tracker.SaveCommand}"
-                Classes.save="{Binding Tracker.NeedsSaving}"
-                ToolTip.Tip="Writes the song to disc. The button goes green while there are changes that are not on disc yet." />
+        <views:SongFileButton Grid.Column="1" DataContext="{Binding Tracker}" Opens="BottomEdgeAlignedRight"
+                              VerticalAlignment="Center" Margin="12,0,0,0" />
       </Grid>
     </Border>
 

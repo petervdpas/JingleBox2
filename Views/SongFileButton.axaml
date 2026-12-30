@@ -1,0 +1,52 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:JingleBox2.ViewModels"
+             x:Class="JingleBox2.Views.SongFileButton"
+             x:DataType="vm:TrackerViewModel">
+
+  <!-- Everything that is done with the song as a file, behind one button. Green while there are
+       changes that are not on disc, since what says so has to be on the page and not in a menu that
+       is shut: see Button.unsaved in App.axaml. -->
+  <Button x:Name="Cap" Content="File"
+          Classes.unsaved="{Binding NeedsSaving}"
+          ToolTip.Tip="New, open, save and the rest. Green while there are changes that are not on disc yet.">
+    <Button.Flyout>
+      <MenuFlyout>
+        <MenuItem Header="New" Command="{Binding NewSongCommand}" />
+        <MenuItem Header="Open..." Command="{Binding OpenSongCommand}" />
+
+        <Separator />
+
+        <MenuItem Header="Save song" Command="{Binding SaveCommand}"
+                  Classes.save="{Binding NeedsSaving}" />
+        <MenuItem Header="Save as..." Command="{Binding SaveAsCommand}" />
+
+        <!-- A copy with the recordings inside it, for somebody who has none of your takes.
+             Saving does not do this: a song built on a long take is tens of megabytes, and
+             the open song is written out every twenty seconds whether anybody asked or not. -->
+        <MenuItem Header="Pack..." Click="Pack_Click"
+                  ToolTip.Tip="Writes a copy with the recordings it plays inside it, for handing to somebody else. Presets that ship with the program are named rather than carried, since every installation already has them." />
+
+        <Separator />
+
+        <!-- The other half of saving: putting it back. Dead only when there is nothing to
+             put back, since a song that was never written down goes back to the empty one it
+             started as. -->
+        <MenuItem Header="Cancel changes"
+                  IsEnabled="{Binding CanRevertSong}"
+                  Classes.discard="{Binding CanRevertSong}"
+                  Command="{Binding RevertSongCommand}"
+                  ToolTip.Tip="Throws away everything done since the last save and reads the song back as it was. Asked first, because it cannot be undone." />
+
+        <!-- The song this bar is about, since that is the one you are looking at. What is on
+             the screen stays there afterwards, unsaved. -->
+        <MenuItem Header="Delete"
+                  IsEnabled="{Binding CanDeleteSong}"
+                  Classes.danger="{Binding CanDeleteSong}"
+                  Command="{Binding DeleteSongCommand}"
+                  ToolTip.Tip="Deletes this song from disc. What is open stays open, and the machines it used are untouched." />
+      </MenuFlyout>
+    </Button.Flyout>
+  </Button>
+
+</UserControl>

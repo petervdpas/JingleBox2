@@ -57,6 +57,9 @@ the window is titled with it and the song's instrument list renames it.
 Every edit leaves a step and `Ctrl+Z` takes it back, including moving a part, renaming
 a parameter and changing the grid. An edit that changed nothing leaves no step.
 
+**File**, at the top right, holds everything below, and goes green while there is something
+on screen that is not on disc.
+
 **Save** writes the manifest where the device lives. **Save as...** carries the whole
 folder somewhere else, pictures, presets and sounds included, and works on that copy
 from then on: it is how an edited device is put back over the copy that ships beside the

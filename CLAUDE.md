@@ -1851,7 +1851,7 @@ dotnet publish -c Release -r linux-x64  # Publish for Linux
   dialog asking which you meant, and that was wrong twice over: a question in the way of a button
   that used to do something is bad to work with, and the paragraph explaining a machine against an
   effect was a sentence in the page when this application already has one place for that. The
-  badge beside New opens `designer.worlds`, which says what each is, that both are a face
+  badge beside File opens `designer.worlds`, which says what each is, that both are a face
   over an engine that lives in the application rather than in the folder you are making, and why
   the id New gives you never reaches the rack
 - **`IDesignWorld` is everything that differs, and it is small.** What a fresh one is, what its id
@@ -3578,7 +3578,13 @@ whole exercise and is worth writing down rather than summarising:
   is holding; and cancelling over a real tracker with the clock running leaves it running. The
   dialog is not in any of them, since asking needs a window and the asking was never what was
   wrong
-- **Unsaved work is two buttons and therefore two colours.** Coloured rather than starred,
+- **What is done with a song as a file is behind one File button**, `SongFileButton`, on the
+  tracker's song bar and at the top of the sequencer: a menu of New, Open, Save song, Save as,
+  Pack, Cancel changes and Delete. The button itself goes green while there is unsaved work, since a
+  menu that is shut cannot say so. DESIGNER has a File button of its own over the same shape, for the
+  device being laid out. `Button.unsaved` is the look and it is filled, since green letters are lost
+  on a green theme
+- **Unsaved work is two actions and therefore two colours.** Coloured rather than starred,
   because a star is a character somebody has to know the meaning of and it moves the button's
   width as it comes and goes, where a colour is read from across the room. `Color.Save` is
   green on Save, `Color.Discard` is warm on Cancel changes, and both light on the same fact:
@@ -3587,8 +3593,7 @@ whole exercise and is worth writing down rather than summarising:
   starts being able to cost you an afternoon, and green go against warm caution says which is
   which without being decoded. Warm and not red on the second, since cancelling is a decision
   taken on purpose and asked about first. One `Color.Unsaved` became the two, per theme as it
-  always was, and the same pair is on the machine editor's header, which has the identical two
-  buttons doing the identical job
+  always was, and the same pair is in DESIGNER's own File menu, doing the identical job
 - **A toast is a status message that asks to be one, so there is still one place to speak.**
   `StatusBus.Toast` posts through the bar like everything else, marked, with an optional link;
   `IToastShelf` is which stand and when they go, `ToastsViewModel` the wiring, and `Views/Toast.axaml`

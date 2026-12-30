@@ -759,6 +759,51 @@
             </Setter>
             <Setter Property="BorderThickness" Value="1" />
         </Style>
+
+        <!-- A File button over work that is not on disc. Filled rather than lettered in the colour,
+             since it is the only thing on the page that says so and green letters on a grey cap are
+             lost on a green theme. Dark lettering on every theme, because the green is the same one
+             on all of them. Through the template and in all three states, for the reason
+             Button.page.active is. -->
+        <Style Selector="Button.unsaved /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background">
+                <SolidColorBrush Color="{DynamicResource Color.Save}" />
+            </Setter>
+            <Setter Property="Foreground" Value="#0D120D" />
+        </Style>
+
+        <Style Selector="Button.unsaved:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background">
+                <SolidColorBrush Color="{DynamicResource Color.Save}" />
+            </Setter>
+            <Setter Property="Foreground" Value="#0D120D" />
+        </Style>
+
+        <Style Selector="Button.unsaved:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background">
+                <SolidColorBrush Color="{DynamicResource Color.Save}" />
+            </Setter>
+            <Setter Property="Foreground" Value="#0D120D" />
+        </Style>
+
+        <!-- The same colours on a line of a menu, for the actions that are one there. -->
+        <Style Selector="MenuItem.save">
+            <Setter Property="Foreground">
+                <SolidColorBrush Color="{DynamicResource Color.Save}" />
+            </Setter>
+        </Style>
+
+        <Style Selector="MenuItem.discard">
+            <Setter Property="Foreground">
+                <SolidColorBrush Color="{DynamicResource Color.Discard}" />
+            </Setter>
+        </Style>
+
+        <Style Selector="MenuItem.danger">
+            <Setter Property="Foreground">
+                <SolidColorBrush Color="{DynamicResource Color.Danger}" />
+            </Setter>
+        </Style>
     </Application.Styles>
 
     <Application.Resources>

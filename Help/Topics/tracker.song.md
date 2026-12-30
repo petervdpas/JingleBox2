@@ -12,13 +12,17 @@ damaged costs that patch and never the song.
 
 ## Saving
 
+**File**, at the right of the song's bar and at the top right of SEQUENCER, holds
+everything below.
+
 **Save song** writes it where it lives. **Save as...** writes it somewhere else and
 works on that one from then on. **Cancel changes** reads the song back off disc as it
 was last saved, and asks first.
 
-Both buttons colour when there is something on screen that is not on disc: green on
-the safe one and warm on the other, since the moment saving starts asking to be
-pressed is the moment discarding starts being able to cost you an afternoon.
+**File** goes green when there is something on screen that is not on disc. In its menu
+the two lines colour as well: green on the safe one and warm on the other, since the
+moment saving starts asking to be pressed is the moment discarding starts being able
+to cost you an afternoon.
 
 Cancelling does not stop the transport. It is an undo taken all the way back to the
 file rather than a different song being opened, so a song that was playing goes on

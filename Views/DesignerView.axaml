@@ -72,7 +72,7 @@
 
     <Border DockPanel.Dock="Top" Classes="card">
       <StackPanel Classes="cardBody">
-        <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8">
+        <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="8">
           <TextBlock Grid.Column="0" Classes="cardTitle" VerticalAlignment="Center"
                      Text="{Binding Title}" />
 
@@ -86,42 +86,51 @@
                     IsVisible="{Binding CanDesign}"
                     ToolTip.Tip="On, a click picks a control up to be worked on. Off, the panel is the panel and a click turns it." />
 
-          <Button Grid.Column="3" Content="New" Command="{Binding NewCommand}"
-                  ToolTip.Tip="{Binding NewTip}" />
+          <!-- What a machine is and what an effect is belongs where everything else this program
+               explains about itself lives rather than in a sentence on the page. Beside File,
+               since New is in there and that is where the question is asked. -->
+          <views:HelpBadge Grid.Column="3" Topic="designer.worlds" VerticalAlignment="Center" />
 
-          <!-- Beside New, which is where the question is asked: what am I starting. What a
-               machine is and what an effect is belongs where everything else this program
-               explains about itself lives rather than in a sentence on the page. -->
-          <views:HelpBadge Grid.Column="4" Topic="designer.worlds" VerticalAlignment="Center" />
+          <!-- What is done with the device as a folder, the way the song's own File button holds
+               what is done with a song. Green while what is on screen is not what is in the
+               folder: see Button.unsaved in App.axaml. -->
+          <Button Grid.Column="4" Content="File"
+                  Classes.unsaved="{Binding NeedsSaving}"
+                  ToolTip.Tip="New, open, save and the rest. Green while there are changes that are not on disc yet.">
+            <Button.Flyout>
+              <MenuFlyout Placement="BottomEdgeAlignedRight">
+                <MenuItem Header="New" Command="{Binding NewCommand}"
+                          ToolTip.Tip="{Binding NewTip}" />
+                <MenuItem Header="Open..." Click="Open_Click" />
 
-          <Button Grid.Column="5" Content="Open..." Click="Open_Click" />
+                <Separator />
 
-          <!-- Green while what is on screen is not what is in the folder. The same thing the
-               song's Save button does, and for the same reason: a colour is read without being
-               decoded. -->
-          <Button Grid.Column="6" Content="Save" Click="Save_Click"
-                  Classes.save="{Binding NeedsSaving}"
-                  IsEnabled="{Binding HasProject}"
-                  ToolTip.Tip="{Binding SaveTip}" />
+                <MenuItem Header="Save" Click="Save_Click"
+                          Classes.save="{Binding NeedsSaving}"
+                          IsEnabled="{Binding HasProject}"
+                          ToolTip.Tip="{Binding SaveTip}" />
 
-          <!-- The whole folder, not the manifest alone: a machine is its pictures, its presets
-               and its sounds as much as its description. Beside Save because that is where a
-               hand looks for it, and because the two differ by one question. -->
-          <Button Grid.Column="7" Content="Save as..." Click="SaveAs_Click"
-                  IsEnabled="{Binding CanExport}"
-                  ToolTip.Tip="{Binding SaveAsTip}" />
+                <!-- The whole folder, not the manifest alone: a machine is its pictures, its
+                     presets and its sounds as much as its description. -->
+                <MenuItem Header="Save as..." Click="SaveAs_Click"
+                          IsEnabled="{Binding CanExport}"
+                          ToolTip.Tip="{Binding SaveAsTip}" />
+                <MenuItem Header="Export..." Click="Export_Click"
+                          IsEnabled="{Binding CanExport}"
+                          IsVisible="{Binding ShowsExport}"
+                          ToolTip.Tip="{Binding ExportTip}" />
 
-          <!-- Back to the folder, not back one step. Dead for a machine that has never been
-               written down, whose changes are the whole of it. -->
-          <Button Grid.Column="8" Content="Cancel changes" Click="Cancel_Click"
-                  IsEnabled="{Binding CanCancelChanges}"
-                  Classes.discard="{Binding CanCancelChanges}"
-                  ToolTip.Tip="{Binding CancelTip}" />
+                <Separator />
 
-          <Button Grid.Column="9" Content="Export..." Click="Export_Click"
-                  IsEnabled="{Binding CanExport}"
-                  IsVisible="{Binding ShowsExport}"
-                  ToolTip.Tip="{Binding ExportTip}" />
+                <!-- Back to the folder, not back one step. Dead for a machine that has never been
+                     written down, whose changes are the whole of it. -->
+                <MenuItem Header="Cancel changes" Click="Cancel_Click"
+                          IsEnabled="{Binding CanCancelChanges}"
+                          Classes.discard="{Binding CanCancelChanges}"
+                          ToolTip.Tip="{Binding CancelTip}" />
+              </MenuFlyout>
+            </Button.Flyout>
+          </Button>
         </Grid>
 
         <TextBlock Classes="cardHint" Text="{Binding Status}"

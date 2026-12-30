@@ -986,7 +986,7 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
     /// happened. Thirty edits say what they were and they all say it to this, so the song can be
     /// asked why it is unsaved rather than only whether it is.
     ///
-    /// The two buttons that light on it, green on Save and warm on Cancel changes, are told when
+    /// The File button and the two lines in its menu, green on Save and warm on Cancel changes, are told when
     /// it really moves rather than on every edit, or a fader dragged across its range would
     /// rebuild them a hundred times.
     /// </remarks>
