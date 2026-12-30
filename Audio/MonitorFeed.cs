@@ -8,9 +8,9 @@ namespace JingleBox2.Audio;
 
 /// <inheritdoc/>
 /// <remarks>
-/// A push stream on the monitor bus. Push rather than a stream that asks for audio, because the
-/// audio arrives when the capture says so rather than when the card asks, and there is nothing
-/// here that could wait for the one on the other's thread.
+/// A stream on the monitor bus that reads out of <see cref="IMonitorQueue"/>. The queue is ours
+/// rather than the library's own push stream, since one of those that runs empty while a bus is
+/// pulling it holds the pull until the next block is pushed, and the pull is the whole output.
 /// </remarks>
 public sealed class MonitorFeed : IMonitorFeed
 {
@@ -55,7 +55,13 @@ public sealed class MonitorFeed : IMonitorFeed
     /// <summary>Held while the stream is made, hooked or let go.</summary>
     private readonly object _lock = new();
 
-    /// <summary>The push stream, or nought.</summary>
+    /// <summary>What has arrived and has not been pulled.</summary>
+    private readonly IMonitorQueue _queue = new MonitorQueue();
+
+    /// <summary>Kept so the delegate is not collected while BASS is holding it.</summary>
+    private readonly StreamProcedure _pulled;
+
+    /// <summary>The stream, or nought.</summary>
     private int _stream;
 
     /// <summary>The chain's hook on it, or nought.</summary>
@@ -92,9 +98,6 @@ public sealed class MonitorFeed : IMonitorFeed
     /// </remarks>
     private const double MostWaitingSeconds = 0.5;
 
-    /// <summary>How many bytes that comes to at the rate the stream was opened at.</summary>
-    private int _mostWaiting;
-
     /// <summary>Whether a block has already been dropped, so the log says it once.</summary>
     private bool _saidFull;
 
@@ -119,6 +122,7 @@ public sealed class MonitorFeed : IMonitorFeed
         _pass = pass ?? new InsertPass();
         _watch = watch ?? new FeedbackWatch();
         _dspProcedure = OnDsp;
+        _pulled = OnPull;
     }
 
     /// <inheritdoc/>
@@ -135,7 +139,7 @@ public sealed class MonitorFeed : IMonitorFeed
             CloseLocked();
 
             int made = Bass.CreateStream(
-                Math.Max(1, rate), StreamChannels, BassFlags.Decode | BassFlags.Float, StreamProcedureType.Push);
+                Math.Max(1, rate), StreamChannels, BassFlags.Decode | BassFlags.Float, _pulled);
 
             if (made == 0)
             {
@@ -147,7 +151,7 @@ public sealed class MonitorFeed : IMonitorFeed
             _stream = made;
             _width = Math.Max(1, channels);
             _rate = Math.Max(1, rate);
-            _mostWaiting = (int)(Math.Max(1, rate) * MostWaitingSeconds) * StreamChannels * sizeof(float);
+            _queue.Fresh((int)(_rate * MostWaitingSeconds) * StreamChannels);
             _saidFull = false;
 
             _dsp = Bass.ChannelSetDSP(_stream, _dspProcedure);
@@ -174,18 +178,6 @@ public sealed class MonitorFeed : IMonitorFeed
         {
             if (_stream == 0) return;
 
-            if (Waiting() > _mostWaiting)
-            {
-                if (!_saidFull)
-                {
-                    _saidFull = true;
-
-                    Log.Write(LogArea.Audio, "monitor: nothing is emptying the input's queue, so blocks are being dropped");
-                }
-
-                return;
-            }
-
             int room = _floats.Room(bytes, _width);
 
             if (room <= 0) return;
@@ -196,7 +188,17 @@ public sealed class MonitorFeed : IMonitorFeed
 
             if (written <= 0) return;
 
-            Bass.StreamPutData(_stream, _ready, written * sizeof(float));
+            if (!_queue.Put(_ready, written))
+            {
+                if (!_saidFull)
+                {
+                    _saidFull = true;
+
+                    Log.Write(LogArea.Audio, "monitor: nothing is emptying the input's queue, so blocks are being dropped");
+                }
+
+                return;
+            }
 
             Attach();
 
@@ -216,12 +218,20 @@ public sealed class MonitorFeed : IMonitorFeed
     /// <summary>What the capture handing blocks over is running at.</summary>
     private int _rate = 44100;
 
-    /// <summary>How many bytes are waiting to be pulled, which is what the library answers to nothing.</summary>
-    private int Waiting()
+    /// <summary>
+    /// Fills a block for the bus, on the thread everything heard is made on.
+    /// </summary>
+    /// <remarks>Always the whole length, since less is read as the stream having ended.</remarks>
+    /// <param name="handle">The stream being asked.</param>
+    /// <param name="buffer">Where the block goes.</param>
+    /// <param name="length">How many bytes of it there are.</param>
+    /// <param name="user">Unused, since there is one of these.</param>
+    /// <returns>How many bytes were written.</returns>
+    private unsafe int OnPull(int handle, IntPtr buffer, int length, IntPtr user)
     {
-        int waiting = Bass.StreamPutData(_stream, IntPtr.Zero, 0);
+        _queue.Take(new Span<float>((void*)buffer, length / sizeof(float)));
 
-        return waiting < 0 ? 0 : waiting;
+        return length;
     }
 
     /// <summary>

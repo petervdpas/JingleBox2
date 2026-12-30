@@ -210,4 +210,57 @@ public sealed class HearItSurvivesTests : IDisposable
         Assert.True(feed.Open(Rate, Stereo), "the path would not open a second time");
         Assert.True(feed.IsOpen);
     }
+
+    /// <summary>
+    /// The output does not stand still while the input has nothing to give.
+    /// </summary>
+    /// <remarks>
+    /// Over the real bus, pulled the way the sound server pulls it, with a capture that hands over
+    /// a tenth of a second at a time. Everything heard goes through that pull, so one that waits
+    /// for the capture is a hole in the song.
+    /// </remarks>
+    [Fact]
+    public void The_output_never_waits_for_the_input()
+    {
+        if (!_bass) return;
+
+        using var bus = new OutputBus();
+
+        if (!bus.Present) return;
+
+        Assert.True(bus.Open(48000, Stereo, true));
+
+        var feed = new MonitorFeed(bus);
+        Assert.True(feed.Open(Rate, Stereo));
+
+        bool capturing = true;
+        var capture = new System.Threading.Thread(() =>
+        {
+            while (System.Threading.Volatile.Read(ref capturing))
+            {
+                feed.Push(Block(), Block().Length);
+                System.Threading.Thread.Sleep(100);
+            }
+        });
+
+        capture.Start();
+        System.Threading.Thread.Sleep(30);
+
+        var block = new float[1024 * Stereo];
+        double spent = 0;
+
+        for (int n = 0; n < 40; n++)
+        {
+            long began = System.Diagnostics.Stopwatch.GetTimestamp();
+            Bass.ChannelGetData(bus.Handle, block, block.Length * sizeof(float) | (int)DataFlags.Float);
+            spent += System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds;
+            System.Threading.Thread.Sleep(15);
+        }
+
+        System.Threading.Volatile.Write(ref capturing, false);
+        capture.Join();
+        feed.Close();
+
+        Assert.True(spent < 100, "forty blocks took " + spent.ToString("0.0") + " ms to pull");
+    }
 }

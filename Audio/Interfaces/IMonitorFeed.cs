@@ -12,7 +12,7 @@ namespace JingleBox2.Audio.Interfaces;
 ///
 /// **The capture thread only ever copies.** It hands the block over and returns; the chain runs
 /// where the bus is pulled, which is the same thread a pad's chain already runs on. That is
-/// deliberate and it is the whole reason this is a push stream rather than an effect on the
+/// deliberate and it is the whole reason this is a stream of its own rather than an effect on the
 /// capture callback: a plugin crossing costs a fixed amount per block, and paying it on the
 /// thread that fills a take is paying it where a late block is a hole in the only copy of a
 /// performance. The take is written from the captured bytes and nothing on this path can reach

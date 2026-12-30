@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
@@ -67,6 +68,15 @@ public sealed class PipeWireOutput : IPipeWireOutput
     /// against a lock on the audio path.
     /// </remarks>
     private volatile bool _saidQuiet;
+
+    /// <summary>How steadily the server is taking blocks, told on the server's own thread.</summary>
+    private readonly IPullTiming _pulls = new PullTiming();
+
+    /// <summary>The rate the node runs at.</summary>
+    private int _rate;
+
+    /// <summary>How many bytes one stereo frame of floats is.</summary>
+    private const int FrameBytes = Channels * sizeof(float);
 
     /// <inheritdoc/>
     public bool Present
@@ -151,6 +161,8 @@ public sealed class PipeWireOutput : IPipeWireOutput
         lock (_lock)
         {
             _mix = stream;
+            _rate = rate;
+            _pulls.Fresh();
             _saidQuiet = false;
 
             try
@@ -279,7 +291,11 @@ public sealed class PipeWireOutput : IPipeWireOutput
 
         try
         {
+            long began = Stopwatch.GetTimestamp();
             int got = Take(mix, buffer);
+
+            if (_pulls.Took(buffer.Length / FrameBytes, began, Stopwatch.GetTimestamp(), _rate) is { } said)
+                Say(said);
 
             if (got > 0) return got;
 
@@ -318,6 +334,10 @@ public sealed class PipeWireOutput : IPipeWireOutput
             return Bass.ChannelGetData(mix, (IntPtr)held, buffer.Length | (int)DataFlags.Float);
         }
     }
+
+    /// <summary>Writes a line down, apart from the filling so that nothing is allocated there.</summary>
+    /// <param name="line">What to write.</param>
+    private static void Say(string line) => Log.Write(LogArea.Audio, () => line);
 
     /// <summary>Says once that the mix had nothing to give, so a log is not filled with it.</summary>
     /// <param name="answered">What the library answered, which is negative for an error.</param>

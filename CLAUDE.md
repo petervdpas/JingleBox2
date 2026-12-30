@@ -5139,12 +5139,20 @@ whole exercise and is worth writing down rather than summarising:
   in `TakeEffects.Through` after a take was stopped, `StartMonitoring` only opened the input so
   the meter could read it, and the IN strip's own documentation said **on the desk and not in the
   mix**. So a chain on the input was a post-process on a file and nothing else
-- **`IMonitorFeed` is the path and it is a push stream on a bus of its own.** `MonitorBus` is the
+- **`IMonitorFeed` is the path and it is a stream on a bus of its own.** `MonitorBus` is the
   fourth strip beside the pads and the takes, so the IN strip's mute, placement and solo are the
   bus's like every other strip's, and a solo anywhere on the row pauses it with everything else.
   Its own bus rather than the take bus, although both are RECORD's: a take being auditioned is a
   file playing and this is the input arriving, and one fader over both would be one fader for two
   jobs
+- **The output never waits for the input.** `MonitorFeed` is a stream that reads out of
+  `IMonitorQueue`, which gives a block whole or gives silence, and never the library's own push
+  stream: one of those that runs empty while a bus pulls it holds the pull until the next block is
+  pushed. A capture hands over ten blocks a second and everything heard goes through that one pull,
+  so it is up to 35 ms of every tenth of a second, whether or not Hear it is on.
+  `HearItSurvivesTests.The_output_never_waits_for_the_input` measures it: 6 ms for forty blocks
+  against 216. `IPullTiming` is the log's line about it, `server: ... taken, N late`, and it is the
+  only place it shows, since the mixing, the cushion and every meter read as healthy
 - **The capture thread only ever copies, and that is the whole architecture.** It hands the block
   over and returns; the chain runs where the bus is pulled, which is the same thread a pad's chain
   already runs on. This file already refused the other arrangement in as many words, that there is
