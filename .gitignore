@@ -20,6 +20,9 @@ Thumbs.db
 # What a test run leaves behind.
 TestResults/
 
+# Temporary files, which go here rather than in the system's own folder.
+.tmp/
+
 # An application folder that landed in the project rather than beside the settings.
 # AppFolder.Path() is ApplicationData/JingleBox2, so a run whose XDG_CONFIG_HOME or HOME
 # points at this directory writes one here: config.json, controllers, instruments, machines

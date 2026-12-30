@@ -145,7 +145,7 @@ Everything the app keeps lives in one folder: `%APPDATA%\JingleBox2` on Windows,
 ```bash
 config.json      # settings, pad profiles, window size
 recordings/      # your takes, 16-bit WAV
-deleted/         # takes you threw away this session, so undo can fetch them back
+deleted/         # takes you threw away, until you empty it; undo fetches back this session's
 songs/           # one .jibx per song: a zip holding song.json and each plugin's patch
                  # Pack writes one with the recordings inside it too, for handing over
 rack/machines/   # the soundmachines registered here, a folder each
@@ -155,6 +155,8 @@ controllers/     # a .json saying what a controller is, a .lua saying what it do
 crashes/         # what the app was doing when a run ended badly
 jinglebox.log    # off unless switched on, rolled over at a few megabytes
 ```
+
+None of it is sent anywhere. [PRIVACY.md](PRIVACY.md) says what is kept, for how long, and the few things that use the network.
 
 ---
 
