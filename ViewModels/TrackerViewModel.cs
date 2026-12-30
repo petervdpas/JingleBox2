@@ -784,7 +784,7 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
     /// </remarks>
     private TrackMidiViewModel? MidiBlockFor(int track)
     {
-        if (track < 0 || track >= Song.Mix.Count) return null;
+        if (track < 0 || track >= Song.Mix.Count || Song.IsAudio(track)) return null;
 
         return new TrackMidiViewModel(Song.Mix[track], MidiInputs(), MidiOutputs(), Changing, () =>
         {
@@ -2802,6 +2802,7 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
     public void Paste()
     {
         if (CurrentPattern == null || _clipboard == null) return;
+        if (Enumerable.Range(Cursor.Track, Math.Max(1, _clipboard.Tracks)).Any(HoldsNoNotes)) return;
 
         var landed = _clipboard.Paste(Edits, CurrentPattern, Cursor);
         if (landed.IsEmpty)
@@ -2862,6 +2863,8 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
     public void SetCommand(TrackerCommand command)
     {
         if (CurrentPattern == null) return;
+
+        if (HoldsNoNotes(Cursor.Track)) return;
 
         var where = HasSelection ? Selection : PatternSelection.At(Cursor);
 
@@ -3439,6 +3442,8 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
         foreach (var instrument in Song.Instruments)
             if (Usage.Repoint(instrument, from, to)) moved = true;
 
+        if (Song.RepointAudio(path => _paths.Same(_paths.Full(path), _paths.Full(from)), to)) moved = true;
+
         _player.ReloadInstrument(from);
         _player.ReloadInstrument(to);
 
@@ -3746,7 +3751,7 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
 
         _holding.Add(note.Semitone);
 
-        if (CurrentPattern == null || !IsRecording) return;
+        if (CurrentPattern == null || !IsRecording || HoldsNoNotes(Cursor.Track)) return;
 
         bool running = _player.IsPlaying;
         long when = arrived == 0 ? System.Diagnostics.Stopwatch.GetTimestamp() : arrived;
@@ -3859,9 +3864,10 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
     /// </remarks>
     /// <param name="what">What the edit is, as the undo step is called.</param>
     /// <param name="edit">The edit itself.</param>
-    public void Arrange(string what, Action<Song> edit)
+    /// <param name="gathered">Whether it belongs to the step before it, where that was the same edit a moment ago.</param>
+    public void Arrange(string what, Action<Song> edit, bool gathered = false)
     {
-        History.Settle();
+        if (!gathered) History.Settle();
         Changing(what);
 
         edit(Song);
@@ -4284,7 +4290,7 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
 
         var pattern = running ? Song.PatternAt(order) : CurrentPattern;
 
-        if (pattern == null || !IsRecording) return;
+        if (pattern == null || !IsRecording || HoldsNoNotes(track)) return;
         if (line < 0 || line >= pattern.Lines) return;
 
         MakeRoom(track, column);
@@ -4432,7 +4438,7 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
     /// </remarks>
     public void EnterNoteOff()
     {
-        if (CurrentPattern == null || !IsRecording) return;
+        if (CurrentPattern == null || !IsRecording || HoldsNoNotes(Cursor.Track)) return;
 
         Edits.EnterNoteOff(CurrentPattern, Cursor);
         StepDown();
@@ -4447,7 +4453,7 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
     /// </remarks>
     public void EnterHexDigit(char digit)
     {
-        if (CurrentPattern == null || !IsRecording) return;
+        if (CurrentPattern == null || !IsRecording || HoldsNoNotes(Cursor.Track)) return;
         if (!Edits.EnterHexDigit(CurrentPattern, Cursor, digit)) return;
 
         _digits = _digitsAt == Cursor ? _digits + 1 : 1;
@@ -4516,7 +4522,7 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
     /// </summary>
     public void EnterEffectCommand(char command)
     {
-        if (CurrentPattern == null || !IsRecording) return;
+        if (CurrentPattern == null || !IsRecording || HoldsNoNotes(Cursor.Track)) return;
         if (Edits.EnterEffectCommand(CurrentPattern, Cursor, command))
             Cursor = Cursor with { Column = CellColumn.Amount };
     }
@@ -4697,7 +4703,7 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
         if (track < 0 || track >= Song.TrackCount) return;
 
         var chosen = Song.InstrumentAt(instrument);
-        if (chosen == null) return;
+        if (chosen == null || HoldsNoNotes(track)) return;
 
         int previous = Song.GetInstrumentTrack(instrument);
         var displaced = Song.InstrumentAt(Song.GetTrackInstrument(track));
@@ -5055,6 +5061,43 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
         OnPropertyChanged(nameof(TrackCount));
     }
 
+    /// <summary>Adds an audio track at the end of the song and goes to it.</summary>
+    /// <remarks>It holds recordings as blocks and no notes, for as long as it is there.</remarks>
+    public void AddAudioTrack()
+    {
+        if (Song.TrackCount >= Song.MaxTrackCount)
+        {
+            Status = "A song has " + Song.MaxTrackCount + " tracks at the most";
+            return;
+        }
+
+        History.Settle();
+        Changing("adding an audio track");
+
+        int track = Song.AddAudioTrack();
+
+        SyncInstruments();
+        RefreshStrips();
+        MarkDirty("adding an audio track");
+
+        OnPropertyChanged(nameof(TrackCount));
+
+        PickTrack(track);
+    }
+
+    /// <summary>Whether a track is an audio track, saying so where somebody tries to put notes on it.</summary>
+    private bool HoldsNoNotes(int track)
+    {
+        if (!Song.IsAudio(track)) return false;
+
+        Status = "Track " + (track + 1).ToString("00", CultureInfo.InvariantCulture) + " is an audio track, which holds recordings and no notes";
+
+        return true;
+    }
+
+    /// <summary>The recordings on the shelf.</summary>
+    public ObservableCollection<Recording> Shelf => _recordings;
+
     /// <summary>
     /// Rebuilds the mixer from the song. Called whenever the track count or the instrument on a
     /// track changes, since a strip is named after what plays through it.
@@ -5073,7 +5116,7 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
         {
             var instrument = Song.InstrumentAt(Song.GetTrackInstrument(track));
             Strips.Add(new TrackStripViewModel(
-                track, Song.Mix[track], instrument?.Name ?? "", Song.TrackCount,
+                track, Song.Mix[track], Song.IsAudio(track) ? "Audio" : instrument?.Name ?? "", Song.TrackCount,
                 OnMixChanged, OnMixPlayed)
             {
                 IsSelected = track == MixerStrip
@@ -5097,7 +5140,7 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
         foreach (var strip in Strips)
         {
             var instrument = Song.InstrumentAt(Song.GetTrackInstrument(strip.Track));
-            strip.InstrumentName = instrument?.Name ?? "";
+            strip.InstrumentName = Song.IsAudio(strip.Track) ? "Audio" : instrument?.Name ?? "";
         }
 
         ShowMaster();
@@ -5276,7 +5319,7 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
         var playing = track >= 0 && track < Song.TrackCount
             ? Song.InstrumentAt(Song.GetTrackInstrument(track))
             : null;
-        bool placed = track >= 0 && track < Song.TrackCount;
+        bool placed = track >= 0 && track < Song.TrackCount && !Song.IsAudio(track);
 
         if (playing != null)
         {
@@ -5609,18 +5652,17 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
 
         var seen = new HashSet<string>(_paths.Comparer);
 
-        foreach (var instrument in song.Instruments)
-            foreach (string path in Usage.Files(instrument))
-            {
-                if (string.IsNullOrWhiteSpace(path)) continue;
+        foreach (string path in song.Instruments.SelectMany(Usage.Files).Concat(song.AudioFiles()))
+        {
+            if (string.IsNullOrWhiteSpace(path)) continue;
 
-                string full = _paths.Full(path);
+            string full = _paths.Full(path);
 
-                if (!seen.Add(full)) continue;
-                if (File.Exists(full)) continue;
+            if (!seen.Add(full)) continue;
+            if (File.Exists(full)) continue;
 
-                lost.Add(Path.GetFileName(full));
-            }
+            lost.Add(Path.GetFileName(full));
+        }
 
         return lost;
     }

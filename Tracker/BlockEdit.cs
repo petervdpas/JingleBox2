@@ -396,7 +396,7 @@ public sealed class BlockEdit : IBlockEdit
     {
         if (Playing(song, block.Track, block.Start) is not { } clip) return block;
 
-        double line = song.Timing.SecondsPerLine * clip.Speed;
+        double line = clip.PerLine(song.Timing.SecondsPerLine);
         int back = (int)Math.Floor(clip.Skip / line + 1e-6);
         int from = Math.Clamp(start, Math.Max(0, block.Start - back), block.End - 1);
         var now = block with { Start = from, Length = block.End - from };

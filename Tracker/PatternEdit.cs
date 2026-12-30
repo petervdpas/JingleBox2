@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Globalization;
 using JingleBox2.Tracker.Enums;
 using JingleBox2.Tracker.Interfaces;
@@ -305,6 +306,8 @@ public sealed class PatternEdit : IPatternEdit
         for (int line = 0; line < pattern.Lines; line++)
             for (int column = 0; column < pattern.ColumnsOn(track); column++)
                 pattern[line, track, column] = TrackerCell.Empty;
+
+        if (pattern.BlocksOn(track).Any(block => block.Audio is not null)) pattern.CutBlocks(track, 0, pattern.Lines);
     }
 
     /// <inheritdoc/>

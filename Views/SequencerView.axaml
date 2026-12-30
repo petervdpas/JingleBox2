@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:JingleBox2.ViewModels"
              xmlns:views="clr-namespace:JingleBox2.Views"
+             xmlns:audio="clr-namespace:JingleBox2.Audio.Records"
              xmlns:enums="clr-namespace:JingleBox2.ViewModels.Enums"
              xmlns:ui="clr-namespace:JingleBox2.Rack.Controls;assembly=JingleBox2.Rack.Controls"
              x:Class="JingleBox2.Views.SequencerView"
@@ -44,6 +45,10 @@
                          IsChecked="{Binding Tracker.LoopPlayback}"
                          ToolTip.Tip="On, the song comes round again at its end. A loop dragged along the bars goes round either way." />
 
+          <ui:PushButton Margin="16,0,0,0" VerticalAlignment="Center" CapText="Recordings" CapHeight="24" IsLatching="True"
+                         IsChecked="{Binding ShowsRecordings}"
+                         ToolTip.Tip="Lists your recordings beside the tracks. Drag one onto an audio track." />
+
           <views:HelpBadge Topic="sequencer.notes" Margin="16,0,0,0" />
         </WrapPanel>
 
@@ -67,15 +72,18 @@
       <!-- The song. The headers and the ruler stand outside the scroll area, so they stay in
            sight while the blocks move under them. -->
       <Border Classes="card" Padding="0" ClipToBounds="True">
-        <Grid ColumnDefinitions="226,*" RowDefinitions="42,*">
+        <Grid ColumnDefinitions="226,*,Auto" RowDefinitions="42,*">
           <DockPanel Margin="10,0,8,0">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
               <ui:PushButton CapText="&#x2212;" CapWidth="24" CapHeight="20" Pressed="OnLanesOut" ToolTip.Tip="Zoom out. Control and the wheel over the blocks does the same." />
               <ui:PushButton CapText="+" CapWidth="24" CapHeight="20" Pressed="OnLanesIn" ToolTip.Tip="Zoom in. Control and the wheel over the blocks does the same." />
             </StackPanel>
-            <ui:PushButton CapText="+ Track" CapHeight="22" Command="{Binding AddTrackCommand}"
-                           HorizontalAlignment="Left" VerticalAlignment="Center"
-                           ToolTip.Tip="One more track at the bottom. Click a track's instrument to choose what plays it or to take the track out." />
+            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+              <ui:PushButton CapText="+ Track" CapHeight="22" Command="{Binding AddTrackCommand}"
+                             ToolTip.Tip="One more track for notes, at the bottom. Click a track's instrument to choose what plays it or to take the track out." />
+              <ui:PushButton CapText="+ Audio" CapHeight="22" Command="{Binding AddAudioTrackCommand}"
+                             ToolTip.Tip="One more track for recordings, at the bottom. Double click it to put a recording there." />
+            </StackPanel>
           </DockPanel>
 
           <Panel Grid.Column="1">
@@ -118,10 +126,12 @@
             <Panel HorizontalAlignment="Left" VerticalAlignment="Top">
               <views:SongLanes x:Name="Lanes" Bar="{Binding Bar}"
                                Blocks="{Binding Blocks}" Picked="{Binding Picked}"
-                               TrackCount="{Binding Tracker.TrackCount}"
+                               TrackCount="{Binding Tracker.TrackCount}" AudioTracks="{Binding AudioTracks}"
                                SongLines="{Binding SongLines}" Track="{Binding Track}">
                 <views:SongLanes.ContextMenu>
-                  <ContextMenu>
+                  <ContextMenu Opening="OnLaneMenu">
+                    <MenuItem x:Name="PutHere" Header="Put a recording here" />
+                    <Separator x:Name="AfterPutHere" />
                     <MenuItem Header="Repeat" InputGesture="Ctrl+D" Click="OnRepeatBlocks"
                               ToolTip.Tip="The picked blocks once more, right after themselves." />
                     <MenuItem Header="Split at the marker" InputGesture="Ctrl+E" Click="OnSplitBlocks" />
@@ -138,13 +148,79 @@
               <views:TimeMark x:Name="SongMark" Line="{Binding SongLine}" LineWidth="{Binding #Lanes.LineWidth}" />
             </Panel>
           </ScrollViewer>
+
+          <!-- The recordings to drag from. -->
+          <Border Grid.Column="2" Grid.RowSpan="2" Width="230" IsVisible="{Binding ShowsRecordings}"
+                  BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1,0,0,0">
+            <DockPanel>
+              <TextBox DockPanel.Dock="Top" Margin="8" Text="{Binding Recordings.Search}" PlaceholderText="Search" />
+              <TextBlock DockPanel.Dock="Top" Classes="field" Margin="10,0,10,6" TextWrapping="Wrap"
+                         Text="No recordings yet. Make one on RECORD." IsVisible="{Binding !Recordings.Shown.Count}" />
+              <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <ItemsControl ItemsSource="{Binding Recordings.Shown}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="audio:Recording">
+                      <Border Background="Transparent" Padding="10,5" Cursor="Hand"
+                              PointerPressed="OnTakePressed" PointerMoved="OnTakeMoved"
+                              PointerReleased="OnTakeReleased" PointerCaptureLost="OnTakeLost">
+                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontSize="12"
+                                   ToolTip.Tip="{Binding Name}" />
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </DockPanel>
+          </Border>
         </Grid>
       </Border>
 
       <GridSplitter Grid.Row="1" Classes="handle" ResizeDirection="Rows" />
 
-      <!-- And the notes of the block picked above. -->
-      <Border Grid.Row="2" Classes="card" Padding="0" ClipToBounds="True">
+      <!-- And what is in the block picked above: the waveform on an audio track, the notes on any other. -->
+      <Border Grid.Row="2" Classes="card" Padding="0" ClipToBounds="True" IsVisible="{Binding IsAudio}">
+        <DockPanel>
+          <WrapPanel DockPanel.Dock="Top" Margin="10,6,8,6" Orientation="Horizontal">
+            <TextBlock Classes="cardTitle" Text="{Binding ClipName}" VerticalAlignment="Center" Margin="0,0,16,0" />
+
+            <ui:PushButton Margin="0,0,8,0" VerticalAlignment="Center" CapText="Fit to tempo" CapHeight="24" IsLatching="True"
+                           IsVisible="{Binding HasClip}" IsChecked="{Binding ClipFits}"
+                           ToolTip.Tip="Makes the recording follow the song's tempo, at the same pitch. Its own tempo is looked for as you switch it on." />
+            <StackPanel Orientation="Horizontal" Margin="0,0,16,0" IsVisible="{Binding ClipFits}">
+              <TextBlock Classes="field" Text="Recorded at" Margin="0,0,6,0" />
+              <ui:NumberField Value="{Binding ClipTempo}" Minimum="20" Maximum="400" SmallStep="1" LargeStep="10" Format="0.##" Width="80"
+                              ToolTip.Tip="The tempo of the recording itself, in BPM. Correct it here if it was not found right." />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,0,16,0" IsVisible="{Binding HasClip}">
+              <TextBlock Classes="field" Text="Level" Margin="0,0,6,0" />
+              <ui:NumberField Value="{Binding ClipLevel}" Minimum="-60" Maximum="6" SmallStep="0.5" LargeStep="3" Format="0.0" Width="76"
+                              ToolTip.Tip="How loud this block is, in decibels, before the track's own level." />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,0,16,0" IsVisible="{Binding HasClip}">
+              <TextBlock Classes="field" Text="Pitch" Margin="0,0,6,0" />
+              <ui:NumberField Value="{Binding ClipPitch}" Minimum="-24" Maximum="24" SmallStep="1" LargeStep="12" Format="0.##" Width="70"
+                              ToolTip.Tip="Semitones up or down. At its own speed, higher also plays faster, so the recording ends sooner." />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,0,16,0" IsVisible="{Binding HasClip}">
+              <TextBlock Classes="field" Text="Fade in" Margin="0,0,6,0" />
+              <ui:NumberField Value="{Binding ClipFadeIn}" Minimum="0" Maximum="30" SmallStep="0.1" LargeStep="1" Format="0.0##" Width="70"
+                              ToolTip.Tip="How many seconds it takes to come up at the start of the block." />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,0,16,0" IsVisible="{Binding HasClip}">
+              <TextBlock Classes="field" Text="Fade out" Margin="0,0,6,0" />
+              <ui:NumberField Value="{Binding ClipFadeOut}" Minimum="0" Maximum="30" SmallStep="0.1" LargeStep="1" Format="0.0##" Width="70"
+                              ToolTip.Tip="How many seconds it takes to go down at the end of the block." />
+            </StackPanel>
+          </WrapPanel>
+
+          <Panel>
+            <views:ClipWave x:Name="Wave" Block="{Binding Clip}" Bar="{Binding Bar}" />
+            <views:TimeMark Line="{Binding ClipLine}" LineWidth="{Binding #Wave.LineWidth}" />
+          </Panel>
+        </DockPanel>
+      </Border>
+
+      <Border Grid.Row="2" Classes="card" Padding="0" ClipToBounds="True" IsVisible="{Binding !IsAudio}">
         <DockPanel>
           <DockPanel DockPanel.Dock="Top" Margin="10,6,8,6">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">

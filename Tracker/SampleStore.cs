@@ -1,5 +1,6 @@
 using JingleBox2.Audio;
 using JingleBox2.Tracker.Synth;
+using JingleBox2.Tracker.Synth.Interfaces;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -20,6 +21,9 @@ public sealed class SampleStore : ISampleStore
 {
     /// <summary>Reading and writing WAV files. Holds nothing, so one serves the whole object.</summary>
     private readonly IWavFile _wav = new WavFile();
+
+    /// <summary>What finds the attacks in a recording that is played as audio.</summary>
+    private readonly IAttackFinder _attacks = new AttackFinder();
 
     /// <summary>Roughly fifty megabytes of stereo audio. Past this it is not an instrument.</summary>
     public const int MaxSeconds = 300;
@@ -59,7 +63,7 @@ public sealed class SampleStore : ISampleStore
     {
         lock (_lock)
         {
-            if (_samples.TryGetValue(filePath, out var held)) return held;
+            if (_samples.TryGetValue(filePath, out var held) && held.Attacks is not null) return held;
             if (!_fetched.Add(filePath)) return null;
         }
 
@@ -75,13 +79,16 @@ public sealed class SampleStore : ISampleStore
     {
         if (string.IsNullOrWhiteSpace(filePath)) return;
 
+        SampleData? data;
+
         lock (_lock)
         {
             _fetched.Add(filePath);
-            if (_samples.ContainsKey(filePath)) return;
+            if (_samples.TryGetValue(filePath, out data) && data.Attacks is not null) return;
         }
 
-        var data = Read(filePath, MaxAudioSeconds);
+        data ??= Read(filePath, MaxAudioSeconds);
+        if (data is not null) data.Attacks = _attacks.Find(data);
 
         lock (_lock)
         {

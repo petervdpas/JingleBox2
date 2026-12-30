@@ -20,10 +20,13 @@ name: winget
 # Triggered by the release workflow finishing rather than by the release being published: a
 # release made with the workflow's own token does not start other workflows.
 #
-# Needs a repository secret WINGET_TOKEN, a classic personal access token with public_repo, and
-# a fork of microsoft/winget-pkgs under the same account. Without the secret it says so in a
-# warning and sends nothing, and the run is not marked failed: a missing secret is a setup step
-# not taken yet, and a red run on every release would say something is broken when nothing is.
+# Needs a repository secret WINGET_TOKEN, a classic personal access token with public_repo and
+# workflow, and a fork of microsoft/winget-pkgs under the same account. The first submission does
+# without the workflow scope; winget-releaser brings the fork up to date before each update, and
+# GitHub refuses that without it whenever winget-pkgs has changed one of its own workflows.
+# Without the secret it says so in a warning and sends nothing, and the run is not marked failed:
+# a missing secret is a setup step not taken yet, and a red run on every release would say
+# something is broken when nothing is.
 
 on:
   workflow_run:

@@ -39,6 +39,10 @@ public sealed class SampleData : ISampleData
     /// <inheritdoc/>
     public long FrameCount { get; }
 
+    /// <summary>Where something is struck in it, or nothing where nobody has looked for that yet.</summary>
+    /// <remarks>Set once, by whoever loads a recording that is played as audio, before any voice has it.</remarks>
+    public long[]? Attacks { get; set; }
+
     /// <inheritdoc/>
     public bool IsEmpty => FrameCount <= 0;
 

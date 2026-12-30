@@ -103,6 +103,9 @@ public sealed class TrackerHistory : ITrackerHistory
         /// </remarks>
         public List<AutomationLane> Lanes = new();
 
+        /// <summary>The blocks, which on an audio track are all there is to clear.</summary>
+        public IReadOnlyList<TrackBlock> Blocks = Array.Empty<TrackBlock>();
+
         /// <summary>
         /// The cells at twenty four bytes apiece and the points at sixteen.
         /// </summary>
@@ -129,7 +132,7 @@ public sealed class TrackerHistory : ITrackerHistory
         /// <remarks>Always true: a pattern cannot refuse its own cells back.</remarks>
         public override bool Put()
         {
-            Pattern.Restore(Cells, Lines, TrackCount, Columns, Lanes);
+            Pattern.Restore(Cells, Lines, TrackCount, Columns, Lanes, Blocks);
 
             return true;
         }
@@ -146,6 +149,7 @@ public sealed class TrackerHistory : ITrackerHistory
             TrackCount = pattern.TrackCount,
             Columns = pattern.ColumnCounts(),
             Lanes = pattern.LaneCopy(),
+            Blocks = pattern.Blocks,
             What = what
         };
     }
@@ -219,7 +223,7 @@ public sealed class TrackerHistory : ITrackerHistory
         if (_done.Count > 0
             && _done[^1] is PatternStep last
             && ReferenceEquals(last.Pattern, pattern)
-            && pattern.Holds(last.Cells, last.Lines, last.TrackCount, last.Columns, last.Lanes))
+            && pattern.Holds(last.Cells, last.Lines, last.TrackCount, last.Columns, last.Lanes) && System.Linq.Enumerable.SequenceEqual(pattern.Blocks, last.Blocks))
         {
             last.What = what;
 

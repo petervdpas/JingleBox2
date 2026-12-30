@@ -7,8 +7,11 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Reactive;
+using JingleBox2.Audio.Records;
 using JingleBox2.Tracker;
 using JingleBox2.Tracker.Records;
+using JingleBox2.UI;
+using JingleBox2.UI.Interfaces;
 using JingleBox2.ViewModels;
 using JingleBox2.ViewModels.Enums;
 
@@ -56,7 +59,8 @@ public partial class SequencerView : UserControl
         Lanes.Placed += OnPlaced;
         Lanes.Moved += (by, tracks, copy) => _page?.MoveBlocks(by, tracks, copy);
         Lanes.Resized += (block, length) => _page?.ResizeBlock(block, length);
-        Lanes.Made += block => _page?.Make(block);
+        Lanes.Trimmed += (block, start) => _page?.TrimBlock(block, start);
+        Lanes.Made += OnMade;
         Lanes.Framed += blocks => _page?.PickAll(blocks);
         Lanes.KeyDown += OnLaneKey;
 
@@ -111,11 +115,19 @@ public partial class SequencerView : UserControl
     {
         base.OnDataContextChanged(e);
 
-        if (_page is not null) _page.PropertyChanged -= OnPage;
+        if (_page is not null)
+        {
+            _page.PropertyChanged -= OnPage;
+            _page.TrackAdded -= OnTrackAdded;
+        }
 
         _page = DataContext as SequencerViewModel;
 
-        if (_page is not null) _page.PropertyChanged += OnPage;
+        if (_page is not null)
+        {
+            _page.PropertyChanged += OnPage;
+            _page.TrackAdded += OnTrackAdded;
+        }
     }
 
     /// <summary>
@@ -183,6 +195,127 @@ public partial class SequencerView : UserControl
 
         page.Place(line);
         page.Show(track, line);
+    }
+
+    /// <summary>
+    /// An empty place was double clicked: a block of notes there, or on an audio track the choice of
+    /// a recording.
+    /// </summary>
+    private void OnMade(SongBlock block)
+    {
+        if (_page is not { } page) return;
+
+        if (!page.Tracker.Song.IsAudio(block.Track))
+        {
+            page.Make(block);
+            return;
+        }
+
+        var lines = Takes(page, block.Track, page.Marker);
+
+        if (lines.Count == 0) page.Tracker.Status = "No recordings yet. Make one on RECORD first";
+        else new MenuFlyout { ItemsSource = lines }.ShowAt(Lanes, showAtPointer: true);
+    }
+
+    /// <summary>A line of a menu for every recording there is, which puts it on a track.</summary>
+    private static List<object> Takes(SequencerViewModel page, int track, int line) =>
+        page.Tracker.Shelf.Select(take => (object)Line(take.Name, () => page.PutRecording(track, take, line))).ToList();
+
+    /// <summary>Offers the recordings on the menu over an audio track, and nothing about them over any other.</summary>
+    private void OnLaneMenu(object? sender, CancelEventArgs e)
+    {
+        bool audio = _page?.IsAudio == true;
+
+        PutHere.IsVisible = AfterPutHere.IsVisible = audio;
+        PutHere.ItemsSource = audio ? Takes(_page!, _page!.Track, _page.Marker) : null;
+        PutHere.IsEnabled = PutHere.ItemCount > 0;
+    }
+
+    /// <summary>Brings the track that was just added into view, once there is room made for it.</summary>
+    private void OnTrackAdded() =>
+        Avalonia.Threading.Dispatcher.UIThread.Post(
+            () => LaneScroll.Offset = LaneScroll.Offset.WithY(LaneScroll.ScrollBarMaximum.Y),
+            Avalonia.Threading.DispatcherPriority.Background);
+
+    /// <summary>When a press on a recording has become a drag.</summary>
+    private readonly IPointerDrag _begun = new PointerDrag();
+
+    /// <summary>The recording in the hand, or nothing.</summary>
+    private Recording? _take;
+
+    /// <summary>Where it was picked up, in the page's own coordinates.</summary>
+    private Point _takenAt;
+
+    /// <summary>Whether it is being dragged.</summary>
+    private bool _dragged;
+
+    /// <summary>The pointer while a recording is over a place it can go, and over one it cannot.</summary>
+    private static readonly Cursor Lands = new(StandardCursorType.DragCopy);
+
+    /// <inheritdoc cref="Lands"/>
+    private static readonly Cursor Refused = new(StandardCursorType.No);
+
+    /// <summary>The pointer over a recording.</summary>
+    private static readonly Cursor OverTake = new(StandardCursorType.Hand);
+
+    /// <summary>A recording was taken hold of.</summary>
+    private void OnTakePressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is not Control { DataContext: Recording take } row || !e.GetCurrentPoint(row).Properties.IsLeftButtonPressed) return;
+
+        _take = take;
+        _takenAt = e.GetPosition(this);
+        _dragged = false;
+
+        e.Pointer.Capture(row);
+        e.Handled = true;
+    }
+
+    /// <summary>It is being carried: the block it would be is shown where it would land.</summary>
+    private void OnTakeMoved(object? sender, PointerEventArgs e)
+    {
+        if (_take is not { } take || _page is not { } page || sender is not Control row) return;
+
+        var at = e.GetPosition(this);
+
+        _dragged |= _begun.Begun(_takenAt.X, _takenAt.Y, at.X, at.Y);
+
+        if (!_dragged) return;
+
+        bool inside = new Rect(LaneScroll.Bounds.Size).Contains(e.GetPosition(LaneScroll));
+
+        Lanes.Landing = inside && Lanes.PlaceAt(e.GetPosition(Lanes)) is { } place && page.Tracker.Song.IsAudio(place.Track)
+            ? new SongBlock(place.Track, place.Line, page.LinesOf(take))
+            : null;
+
+        row.Cursor = Lanes.Landing is null ? Refused : Lands;
+    }
+
+    /// <summary>It was let go, on an audio track or on nothing.</summary>
+    private void OnTakeReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        var (take, landing, dragged) = (_take, Lanes.Landing, _dragged);
+
+        LetTakeGo(sender);
+        e.Pointer.Capture(null);
+
+        if (take is null || !dragged || _page is not { } page) return;
+
+        if (landing is { } there) page.PutRecording(there.Track, take, there.Start);
+        else page.Tracker.Status = "Recordings go on an audio track: add one with + Audio";
+    }
+
+    /// <summary>It was taken away by something else, which puts it nowhere.</summary>
+    private void OnTakeLost(object? sender, PointerCaptureLostEventArgs e) => LetTakeGo(sender);
+
+    /// <summary>Puts down whatever recording was in the hand.</summary>
+    private void LetTakeGo(object? row)
+    {
+        _take = null;
+        _dragged = false;
+        Lanes.Landing = null;
+
+        if (row is Control there) there.Cursor = OverTake;
     }
 
     /// <summary>What the keys do while the blocks have the keyboard.</summary>
@@ -381,6 +514,16 @@ public partial class SequencerView : UserControl
         var lines = new List<object>();
 
         page.Tracker.PickTrack(track);
+
+        if (page.Tracker.Song.IsAudio(track))
+        {
+            new MenuFlyout
+            {
+                ItemsSource = new[] { Line("Remove track", () => page.Tracker.RemoveTrack(track), enabled: page.Tracker.TrackCount > Song.MinTrackCount) }
+            }.ShowAt(header);
+
+            return;
+        }
 
         foreach (var slot in page.Tracker.Instruments)
             lines.Add(Line(slot.Instrument.Name, () => _ = page.Tracker.AssignInstrumentToTrack(track, slot.Index),

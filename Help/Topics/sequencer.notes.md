@@ -80,6 +80,35 @@ each note until the next one starts. Both take every note where none is picked.
 The stems at the bottom are the velocities: drag one up or down, and the picked ones go with
 it by the same amount.
 
+## Audio tracks
+
+A track holds either notes or recordings, never both. + Audio adds one for recordings, at the
+bottom. Put a recording on it by double clicking an empty place, by right clicking and choosing
+Put a recording here, or by dragging one from the Recordings list.
+
+A recording is a block like any other: move it, copy it, split it, repeat it. Drag either end
+to trim it. The recording's own file is never changed.
+
+Click a block to see its waveform underneath, with four settings that are that block's alone:
+level, pitch, fade in and fade out.
+
+A recording keeps its own speed until you say otherwise. A higher pitch then also plays
+faster, so the recording ends sooner, and a change of the song's tempo does nothing to it.
+
+Fit to tempo makes a block follow the song's tempo, a tempo that moves along the way included.
+Its pitch stays what it was, and Pitch then changes only the pitch. The recording's own tempo is
+looked for as you switch it on, and the block gets as many lines as the recording needs, up to
+the next block on the track. If the tempo was not found right, correct it under Recorded at:
+half or twice of what it is can be the same rhythm. Speech and other sounds without a steady
+beat get the song's own tempo, so they sound as they did and follow from there.
+
+It works best on a loop that starts on the beat. The further the two tempos are apart, the more
+you can hear of it, in held notes and voices before drums.
+
+On TRACKER the track shows the recording's name on the line where the block starts, and takes
+no notes. Its level, effects, mute and solo are on MIXER like those of every other track.
+Packing a song puts these recordings in with it.
+
 ## What the pattern makes of it
 
 A note's length is written in the pattern as a note off. Notes that sound together each

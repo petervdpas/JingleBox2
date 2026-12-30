@@ -46,7 +46,7 @@ The pages you play on are kept apart from the pages you set things up on, so not
 
 <p align="center"><img src="docs/screenshots/tracker.png" alt="TRACKER: a song playing, with the order list, the pattern, a track chain and the song instruments" width="900" /></p>
 
-**SEQUENCER** is the same song with time running left to right. Every track holds small blocks of notes along a ruler of bars. Drag a block to another bar or another track, hold Ctrl to leave a copy behind, or press Ctrl+D to repeat it right after itself. A picked block opens on a piano roll, with a lane for the velocities under it. A part begun on TRACKER can be carried on with here and the other way round, and undo goes back through both.
+**SEQUENCER** is the same song with time running left to right. Every track holds small blocks of notes along a ruler of bars. Drag a block to another bar or another track, hold Ctrl to leave a copy behind, or press Ctrl+D to repeat it right after itself. A picked block opens on a piano roll, with a lane for the velocities under it. A part begun on TRACKER can be carried on with here and the other way round, and undo goes back through both. An audio track beside them holds recordings instead of notes, as blocks with their waveform on them that you move, split and trim the same way, and that can follow the song's tempo without changing pitch.
 
 **MIXER** is the desk: a strip per track with level, pan, mute, solo and ducking, a master strip with its own effect chain, and strips for the pads and the recording input. Beside it, the patchbay draws where the audio goes: what the recorder takes in, how the pads, the takes and the tracks reach the mixer, and which output the mix leaves through.
 

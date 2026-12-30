@@ -6,10 +6,17 @@ using System.Linq;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using JingleBox2.Audio;
+using JingleBox2.Audio.Interfaces;
+using JingleBox2.Audio.Records;
+using JingleBox2.Files;
+using JingleBox2.Files.Interfaces;
 using JingleBox2.Midi;
 using JingleBox2.Tracker;
 using JingleBox2.Tracker.Interfaces;
 using JingleBox2.Tracker.Records;
+using JingleBox2.UI;
+using JingleBox2.UI.Interfaces;
 using JingleBox2.ViewModels.Enums;
 using JingleBox2.ViewModels.Records;
 
@@ -37,6 +44,18 @@ public sealed partial class SequencerViewModel : ObservableObject
 
     /// <summary>How long one more change of loudness belongs to the last one.</summary>
     private static readonly TimeSpan SameTurn = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>The waveforms of the recordings in the song.</summary>
+    private readonly IWavePictures _pictures;
+
+    /// <summary>What finds the tempo of a recording.</summary>
+    private readonly ITempoFinder _tempos;
+
+    /// <summary>A level as decibels.</summary>
+    private readonly IGainScale _gain = new GainScale();
+
+    /// <summary>Whether two paths are one recording.</summary>
+    private readonly IFilePaths _paths = new FilePaths();
 
     /// <summary>What a change of loudness is called in the undo history.</summary>
     private const string LevelStep = "a note's volume";
@@ -84,12 +103,19 @@ public sealed partial class SequencerViewModel : ObservableObject
     /// <param name="tracker">The tracker, which owns everything this shows.</param>
     /// <param name="roll">How a pattern is read as notes, or nothing for the ordinary way.</param>
     /// <param name="edit">What moving a block does, or nothing for the ordinary way.</param>
-    public SequencerViewModel(TrackerViewModel tracker, IPianoRoll? roll = null, IBlockEdit? edit = null)
+    /// <param name="pictures">What reads the waveforms, or nothing for the ordinary way.</param>
+    /// <param name="tempos">What finds the tempo of a recording, or nothing for the ordinary way.</param>
+    public SequencerViewModel(TrackerViewModel tracker, IPianoRoll? roll = null, IBlockEdit? edit = null, IWavePictures? pictures = null,
+                              ITempoFinder? tempos = null)
     {
         Tracker = tracker;
         _roll = roll ?? new PianoRoll();
         _edit = edit ?? new BlockEdit();
+        _pictures = pictures ?? new WavePictures();
+        _tempos = tempos ?? new TempoFinder();
+        _pictures.Ready += () => Dispatcher.UIThread.Post(Ask);
         usualLength = tracker.LinesPerBeat;
+        Recordings = new TakeFilter(tracker.Shelf);
 
         tracker.PropertyChanged += OnTracker;
         tracker.OrderEntries.CollectionChanged += (_, _) => Ask();
@@ -219,11 +245,11 @@ public sealed partial class SequencerViewModel : ObservableObject
     private Pattern? Shown => Tracker.Song.PatternAt(Slot);
 
     /// <summary>What the roll is showing: the track, what plays it and the pattern.</summary>
-    public string Heading => Named(Track) + "  \u00b7  " + (Tracker.InstrumentOn(Track)?.Name ?? "no instrument") +
+    public string Heading => Named(Track) + "  \u00b7  " + (IsAudio ? "audio" : Tracker.InstrumentOn(Track)?.Name ?? "no instrument") +
                              "  \u00b7  pattern " + (Shown?.Name ?? "");
 
     /// <summary>Whether the track has nothing to play its notes with.</summary>
-    public bool IsSilent => Tracker.InstrumentOn(Track) is null;
+    public bool IsSilent => !IsAudio && Tracker.InstrumentOn(Track) is null;
 
     /// <summary>Where the song has got to along the order, in lines, or below nought.</summary>
     public int SongLine =>
@@ -293,6 +319,7 @@ public sealed partial class SequencerViewModel : ObservableObject
             case nameof(TrackerViewModel.PlayingLine):
                 OnPropertyChanged(nameof(SongLine));
                 OnPropertyChanged(nameof(RollLine));
+                OnPropertyChanged(nameof(ClipLine));
                 OnPropertyChanged(nameof(Position));
                 break;
 
@@ -310,6 +337,7 @@ public sealed partial class SequencerViewModel : ObservableObject
                 break;
 
             case nameof(TrackerViewModel.LinesPerBeat):
+            case nameof(TrackerViewModel.Bpm):
             case nameof(TrackerViewModel.Cursor):
             case nameof(TrackerViewModel.TrackCount):
             case nameof(TrackerViewModel.PatternLines) when !Tracker.IsPlaying:
@@ -380,6 +408,11 @@ public sealed partial class SequencerViewModel : ObservableObject
         Lines = Shown?.Lines ?? 0;
         Selected = Notes.Where(note => Selected.Any(note.SamePlace)).ToList();
 
+        AudioTracks = Enumerable.Range(0, song.TrackCount).Select(song.IsAudio).ToList();
+        Clip = !IsAudio ? null
+            : Blocks.FirstOrDefault(one => one.Block.Track == Track && Picked.Contains(one.Block))
+              ?? Blocks.FirstOrDefault(one => one.Block.Track == Track && Marker >= one.Block.Start && Marker < one.Block.End);
+
         int start = song.LineOf(Slot, 0);
 
         Open = Picked.Where(block => block.Track == Track && block.Start < start + Lines && block.End > start)
@@ -388,6 +421,8 @@ public sealed partial class SequencerViewModel : ObservableObject
             .FirstOrDefault();
 
         OnPropertyChanged(nameof(Track));
+        OnPropertyChanged(nameof(IsAudio));
+        OnPropertyChanged(nameof(ClipLine));
         OnPropertyChanged(nameof(Slot));
         OnPropertyChanged(nameof(Bar));
         OnPropertyChanged(nameof(BarsBefore));
@@ -415,7 +450,7 @@ public sealed partial class SequencerViewModel : ObservableObject
             var each = NotesOf(pattern);
 
             for (int track = 0; track < each.Length; track++)
-                foreach (var block in _edit.InPattern(pattern, track, each[track], Bar))
+                if (!song.IsAudio(track)) foreach (var block in _edit.InPattern(pattern, track, each[track], Bar))
                     standing.Add(new LaneBlock(new SongBlock(track, start + block.Line, block.Length),
                         each[track].Where(note => note.Line >= block.Line && note.Line < block.End)
                             .Select(note => note with
@@ -431,6 +466,9 @@ public sealed partial class SequencerViewModel : ObservableObject
             start += pattern.Lines;
         }
 
+        for (int track = 0; track < song.TrackCount; track++)
+            if (song.IsAudio(track)) standing.AddRange(_edit.Audio(song, track).Select(one => Drawn(song, one)));
+
         SongLines = start;
         Slots = found;
         Blocks = standing;
@@ -438,6 +476,17 @@ public sealed partial class SequencerViewModel : ObservableObject
         var there = standing.Select(one => one.Block).ToHashSet();
 
         if (!Picked.All(there.Contains)) Picked = Picked.Where(there.Contains).ToList();
+    }
+
+    /// <summary>An audio block with its waveform and the name of its recording.</summary>
+    private LaneBlock Drawn(Song song, AudioBlock one)
+    {
+        string file = _paths.Full(one.Clip.File);
+        string name = Tracker.Shelf.FirstOrDefault(take => _paths.Same(_paths.Full(take.FilePath), file))?.Name
+                      ?? System.IO.Path.GetFileNameWithoutExtension(file);
+
+        return new LaneBlock(one.Block, Array.Empty<RollNote>(),
+            new LaneAudio(name, one.Clip, _pictures.Of(file), song.Timing.SecondsPerLine));
     }
 
     /// <summary>The marker as a place the transport can start from; the top where it is past the end.</summary>
@@ -547,7 +596,7 @@ public sealed partial class SequencerViewModel : ObservableObject
     /// <param name="block">Where.</param>
     public void Make(SongBlock block)
     {
-        if (block.Track < 0 || block.Track >= Tracker.Song.TrackCount) return;
+        if (block.Track < 0 || block.Track >= Tracker.Song.TrackCount || Tracker.Song.IsAudio(block.Track)) return;
 
         Arrange("making a block", song =>
         {
@@ -664,6 +713,14 @@ public sealed partial class SequencerViewModel : ObservableObject
         int first = _blocksKept.Min(clip => clip.Block.Start), top = _blocksKept.Min(clip => clip.Block.Track);
         int at = Marker, track = Track;
 
+        if (_blocksKept.Any(clip => track + clip.Block.Track - top is var to && to < Tracker.Song.TrackCount
+                                    && Tracker.Song.IsAudio(to) != clip.Audio is not null))
+        {
+            Tracker.Status = "Notes go on note tracks and audio on audio tracks: pick a track of the same kind to paste on";
+
+            return;
+        }
+
         Arrange("pasting blocks", song =>
         {
             var put = new List<SongBlock>();
@@ -672,7 +729,7 @@ public sealed partial class SequencerViewModel : ObservableObject
             {
                 var to = clip.Block with { Track = track + clip.Block.Track - top, Start = at + clip.Block.Start - first };
 
-                if (to.Track >= song.TrackCount) continue;
+                if (to.Track >= song.TrackCount || song.IsAudio(to.Track) != clip.Audio is not null) continue;
 
                 _edit.Put(song, clip, to.Track, to.Start);
                 put.Add(to);
@@ -713,7 +770,7 @@ public sealed partial class SequencerViewModel : ObservableObject
     public bool Apply(string what, IReadOnlyList<RollChange> changes, bool gathered = false,
                       IReadOnlyList<RollNote>? picked = null)
     {
-        if (Shown is not { } pattern || changes.Count == 0) return false;
+        if (Shown is not { } pattern || changes.Count == 0 || IsAudio) return false;
 
         var made = changes.Select(change => change.To is { Instrument: TrackerCell.NoInstrument } to
             ? change with { To = to with { Instrument = Tracker.Song.GetTrackInstrument(Track) } }
@@ -1005,9 +1062,221 @@ public sealed partial class SequencerViewModel : ObservableObject
         Refresh();
     }
 
+    /// <summary>Whether the track you are on is an audio track, which has a waveform where the others have notes.</summary>
+    public bool IsAudio => Tracker.Song.IsAudio(Track);
+
+    /// <summary>Which tracks are audio tracks.</summary>
+    [ObservableProperty] private IReadOnlyList<bool> audioTracks = Array.Empty<bool>();
+
+    /// <summary>The recordings that can be put in the song.</summary>
+    public TakeFilter Recordings { get; }
+
+    /// <summary>Whether they are listed beside the tracks.</summary>
+    [ObservableProperty] private bool showsRecordings;
+
+    /// <summary>The audio block open under the tracks, or nothing.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasClip))]
+    [NotifyPropertyChangedFor(nameof(ClipName))]
+    [NotifyPropertyChangedFor(nameof(ClipLevel))]
+    [NotifyPropertyChangedFor(nameof(ClipPitch))]
+    [NotifyPropertyChangedFor(nameof(ClipFadeIn))]
+    [NotifyPropertyChangedFor(nameof(ClipFadeOut))]
+    [NotifyPropertyChangedFor(nameof(ClipFits))]
+    [NotifyPropertyChangedFor(nameof(ClipTempo))]
+    private LaneBlock? clip;
+
+    /// <summary>Whether one is open.</summary>
+    public bool HasClip => Clip is not null;
+
+    /// <summary>What the open block plays, or what to do where there is none.</summary>
+    public string ClipName => Clip?.Audio?.Name ?? "Double click an audio track to put a recording on it, or drag one from Recordings";
+
+    /// <summary>Where the song has got to in the open block, or below nought.</summary>
+    public int ClipLine => Clip is { } open && SongLine >= open.Block.Start && SongLine < open.Block.End ? SongLine - open.Block.Start : -1;
+
+    /// <summary>How loud the open block is, in decibels.</summary>
+    public double ClipLevel
+    {
+        get => _gain.ToDecibels(Clip?.Audio?.Clip.Gain ?? 1);
+        set => Shape("an audio block's level", ClipLevel, value, (one, to) => one with { Gain = _gain.ToAmplitude(to) });
+    }
+
+    /// <summary>How far off its own pitch it is, in semitones.</summary>
+    public double ClipPitch
+    {
+        get => Clip?.Audio?.Clip.Semitones ?? 0;
+        set => Shape("an audio block's pitch", ClipPitch, value, (one, to) => one with { Semitones = to });
+    }
+
+    /// <summary>How long it takes to come up, in seconds.</summary>
+    public double ClipFadeIn
+    {
+        get => Clip?.Audio?.Clip.FadeIn ?? 0;
+        set => Shape("an audio block's fade in", ClipFadeIn, value, (one, to) => one with { FadeIn = to });
+    }
+
+    /// <summary>How long it takes to go down at its end, in seconds.</summary>
+    public double ClipFadeOut
+    {
+        get => Clip?.Audio?.Clip.FadeOut ?? 0;
+        set => Shape("an audio block's fade out", ClipFadeOut, value, (one, to) => one with { FadeOut = to });
+    }
+
+    /// <summary>Whether the open block follows the song's tempo.</summary>
+    /// <remarks>
+    /// Its own tempo is looked for as it is switched on. A recording with no beat in it gets the
+    /// song's, so it sounds as it did and follows from there.
+    /// </remarks>
+    public bool ClipFits
+    {
+        get => Clip?.Audio?.Clip.Fits == true;
+        set
+        {
+            if (Clip?.Audio is not { } audio || value == audio.Clip.Fits) return;
+
+            if (!value)
+            {
+                Fit(0, gathered: false);
+                Tracker.Status = "'" + audio.Name + "' plays at its own speed";
+
+                return;
+            }
+
+            if (audio.Picture is not { } picture)
+            {
+                Tracker.Status = "'" + audio.Name + "' has not been read yet, or its file is not there";
+                OnPropertyChanged();
+
+                return;
+            }
+
+            double found = _tempos.Find(picture.Peaks, picture.Seconds, Tracker.Song.Bpm);
+
+            Fit(found > 0 ? found : Tracker.Song.Bpm, gathered: false);
+            Tracker.Status = found > 0
+                ? "'" + audio.Name + "' is " + found.ToString("0.##", CultureInfo.InvariantCulture) + " BPM and follows the song's tempo now"
+                : "No steady beat found in '" + audio.Name + "': type its tempo if you know it";
+        }
+    }
+
+    /// <summary>The tempo of the recording itself, in beats a minute. The song's, for a block at its own speed.</summary>
+    public double ClipTempo
+    {
+        get => Clip?.Audio?.Clip is { Fits: true } fitted ? 60 / (fitted.Line * Tracker.Song.LinesPerBeat) : Tracker.Song.Bpm;
+        set
+        {
+            if (ClipFits && double.IsFinite(value) && Math.Abs(value - ClipTempo) >= 0.005)
+                Fit(Math.Clamp(value, TrackerTiming.MinBpm, TrackerTiming.MaxBpm), gathered: true);
+        }
+    }
+
+    /// <summary>
+    /// Fits the open block to the tempo, or lets it have its own speed. It goes on playing the same
+    /// piece of the recording, so the block gets longer or shorter, up to the next one on its track.
+    /// </summary>
+    /// <param name="tempo">The tempo of the recording, or nought for its own speed.</param>
+    /// <param name="gathered">Whether it belongs to the step before it.</param>
+    private void Fit(double tempo, bool gathered)
+    {
+        if (Clip is not { Audio: { } audio } open) return;
+
+        double line = audio.SecondsPerLine;
+        var was = audio.Clip.From(0, line);
+        var now = was with { Line = tempo > 0 ? 60 / (tempo * Tracker.Song.LinesPerBeat) : 0 };
+        double plays = Math.Min(open.Block.Length * was.PerLine(line), (audio.Picture?.Seconds ?? double.MaxValue) - was.Skip);
+        double lines = plays / now.PerLine(line);
+        int length = plays <= 0 ? open.Block.Length : Math.Max(1, (int)(now.Fits ? Math.Round(lines) : Math.Ceiling(lines - 1e-6)));
+
+        foreach (var other in Blocks)
+            if (other.Block.Track == open.Block.Track && other.Block.Start >= open.Block.End)
+                length = Math.Min(length, other.Block.Start - open.Block.Start);
+
+        Tracker.Arrange("fitting audio to the tempo", song =>
+        {
+            var block = _edit.Resize(song, open.Block, length);
+
+            _edit.Lay(song, block, now);
+            Picked = new[] { block };
+        }, gathered);
+        Refresh();
+    }
+
+    /// <summary>Changes one setting of the open block, a turn of a wheel being one step of undo.</summary>
+    /// <remarks>A value that reads the same is no change: a field writes back what it was given.</remarks>
+    private void Shape(string what, double was, double wanted, Func<AudioClip, double, AudioClip> to)
+    {
+        if (Clip is not { Audio: { } audio } open || !double.IsFinite(wanted) || Math.Abs(was - wanted) < 1e-6) return;
+
+        Tracker.Arrange(what, song => _edit.Lay(song, open.Block, to(audio.Clip.From(0, audio.SecondsPerLine), wanted)), gathered: true);
+        Refresh();
+    }
+
+    /// <summary>Puts a recording on an audio track, as long as it lasts, up to the next whole line.</summary>
+    /// <param name="track">The track, which has to be an audio track.</param>
+    /// <param name="recording">The recording.</param>
+    /// <param name="line">The line of the song it starts on.</param>
+    public void PutRecording(int track, Recording recording, int line)
+    {
+        if (!Tracker.Song.IsAudio(track))
+        {
+            Tracker.Status = "Recordings go on an audio track: add one with + Audio";
+
+            return;
+        }
+
+        var block = new SongBlock(track, Math.Max(0, line), LinesOf(recording));
+
+        Arrange("putting a recording in the song", song =>
+        {
+            _edit.Lay(song, block, new AudioClip(recording.FilePath));
+
+            return new[] { block };
+        });
+
+        Tracker.Status = "Put '" + recording.Name + "' on " + Named(track);
+    }
+
+    /// <summary>How many lines a recording lasts at the song's tempo.</summary>
+    /// <param name="recording">The recording.</param>
+    public int LinesOf(Recording recording) =>
+        Math.Max(1, (int)Math.Ceiling(recording.DurationMs / 1000.0 / Tracker.Song.Timing.SecondsPerLine - 1e-6));
+
+    /// <summary>Moves where an audio block starts; what is left of it sounds where it did.</summary>
+    /// <param name="block">The block.</param>
+    /// <param name="start">The line it is to start on.</param>
+    public void TrimBlock(SongBlock block, int start)
+    {
+        if (start != block.Start) Arrange("where a block starts", song => new[] { _edit.Trim(song, block, start) });
+    }
+
+    /// <summary>Draws a recording that was edited again.</summary>
+    /// <param name="filePath">The recording.</param>
+    public void Redraw(string filePath)
+    {
+        _pictures.Forget(_paths.Full(filePath));
+        Ask();
+    }
+
+    /// <summary>One more audio track at the end.</summary>
+    [RelayCommand]
+    private void AddAudioTrack()
+    {
+        Tracker.AddAudioTrack();
+        Refresh();
+        TrackAdded?.Invoke();
+    }
+
+    /// <summary>A track was added at the end, by either of the two buttons.</summary>
+    public event Action? TrackAdded;
+
     /// <summary>One more track at the end.</summary>
     [RelayCommand]
-    private void AddTrack() => Tracker.TrackCount++;
+    private void AddTrack()
+    {
+        Tracker.TrackCount++;
+        TrackAdded?.Invoke();
+    }
 
     /// <summary>Puts an instrument on a track, new to the song.</summary>
     /// <param name="track">The track.</param>

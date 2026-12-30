@@ -80,6 +80,18 @@ dotnet publish -c Release -r linux-x64  # Publish for Linux
   says nothing about the sound: notes with no block round them are given whole bars. `IBlockEdit`
   moves, copies, stretches and splits blocks along the song, over pattern edges, and makes a pattern
   several slots play into a copy before it changes one place. Automation stays where it is
+- A track is for notes or for audio, `TrackMix.IsAudio`, and nothing crosses from one kind to the
+  other. An audio track's blocks carry an `AudioClip`: the file, where in it to begin, and the
+  gain, pitch and fades. `AudioClip.Lead` is how many lines were played before this piece, which is
+  what makes a block over a pattern's end one sound. `IAudioTracks` starts an `AudioVoice` from
+  whatever line the clock is on, and leaves one that is still right alone, so a split or a change of
+  tempo is not heard. `IWavePictures` reads the waveforms off the drawing thread
+- `AudioClip.Line` is what fits a block to the tempo: so many seconds of the recording in every
+  line, nought for its own speed. `AudioClip.PerLine` is the one answer to how much goes by in a
+  line, and everything that places a recording asks it. `ITempoFinder` finds the recording's tempo.
+  `IStretch` reads it at its own pitch and splices, and `SampleData.Attacks`, found as a recording
+  is loaded, is what it may never splice across: without them a drum hit is passed over or heard
+  twice. At the recording's own tempo what comes out is the recording, sample for sample
 - `IPianoRoll` reads a track's cells as notes with a length and writes them back, a note's length
   being a note off in its column, and the rule it keeps is that an edit to one note leaves every
   other note as it was. `IRollDrag` is what a drag comes to in lines. `INoteEdit` is what a command on picked

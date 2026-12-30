@@ -19,14 +19,21 @@ public sealed class AudioVoice : IVoice
     /// <summary>How long a start in the middle of a recording takes to come up, and a cut to go down, in seconds.</summary>
     public const double Soft = 0.004;
 
-    /// <summary>What a line said last: how long the block goes on, and its fades.</summary>
-    private sealed record Said(double Left, double FadeIn, double FadeOut);
+    /// <summary>How far one that is fitted may be from where the song has it before it is put there, in seconds.</summary>
+    /// <remarks>Past what the sizes of the audio blocks come to, or it would be put right on every line.</remarks>
+    private const double Adrift = 0.06;
+
+    /// <summary>What a line said last: how long the block goes on, its fades, and where it is and how fast it goes if it is fitted.</summary>
+    private sealed record Said(double Left, double FadeIn, double FadeOut, double At, double Pace);
 
     /// <summary>The recording.</summary>
     private readonly SampleData _sample;
 
     /// <summary>How many frames of the recording go by in one frame of the mix.</summary>
-    private readonly double _speed;
+    private double _speed;
+
+    /// <summary>What reads it where it is fitted to the tempo, or nothing where it is read at its own speed.</summary>
+    private readonly Stretch? _stretch;
 
     /// <summary>How long a frame of the mix lasts.</summary>
     private readonly double _frame;
@@ -68,7 +75,8 @@ public sealed class AudioVoice : IVoice
     /// <param name="speed">How fast to read it, one for as it was recorded.</param>
     /// <param name="into">How long the block has been going by then, in seconds.</param>
     /// <param name="sampleRate">The rate of the mix.</param>
-    public AudioVoice(SampleData sample, int track, double from, double speed, double into, int sampleRate)
+    /// <param name="fits">Whether it follows the tempo, which leaves <paramref name="speed"/> its pitch alone.</param>
+    public AudioVoice(SampleData sample, int track, double from, double speed, double into, int sampleRate, bool fits = false)
     {
         _sample = sample;
         Track = track;
@@ -77,15 +85,18 @@ public sealed class AudioVoice : IVoice
         _position = Math.Max(0, from * sample.SampleRate);
         _into = into;
         _middle = _position >= 1;
-        _now = new Said(double.PositiveInfinity, 0, 0);
+        _now = new Said(double.PositiveInfinity, 0, 0, from, speed);
+        _stretch = fits ? new Stretch(sample, speed, sampleRate) : null;
     }
 
     /// <summary>Says how long the block goes on from now, and what its fades are.</summary>
     /// <param name="left">How long until the end of the block, in seconds.</param>
     /// <param name="fadeIn">How long it takes to come up, in seconds.</param>
     /// <param name="fadeOut">How long it takes to go down, in seconds.</param>
-    public void Shape(double left, double fadeIn, double fadeOut) =>
-        System.Threading.Volatile.Write(ref _told, new Said(left, fadeIn, fadeOut));
+    /// <param name="at">Where in the recording the song is, in seconds. For one that is fitted.</param>
+    /// <param name="pace">How many seconds of the recording go by in one second. For one that is fitted.</param>
+    public void Shape(double left, double fadeIn, double fadeOut, double at = 0, double pace = 1) =>
+        System.Threading.Volatile.Write(ref _told, new Said(left, fadeIn, fadeOut, at, pace));
 
     /// <inheritdoc/>
     public int Track { get; }
@@ -130,13 +141,26 @@ public sealed class AudioVoice : IVoice
     /// <inheritdoc/>
     public void Kill() => _over = true;
 
+    /// <summary>Takes up what a line said.</summary>
+    private void TakeUp(Said told)
+    {
+        (_now, _left) = (told, told.Left);
+
+        if (_stretch is null) return;
+
+        double at = told.At * _sample.SampleRate;
+
+        _speed = told.Pace * _sample.SampleRate * _frame;
+        if (Math.Abs(at - _position) > Adrift * _sample.SampleRate) _position = at;
+    }
+
     /// <inheritdoc/>
     public void Render(float[] buffer, int frames)
     {
         Level = 0;
 
         if (_over) return;
-        if (System.Threading.Interlocked.Exchange(ref _told, null) is { } told) (_now, _left) = (told, told.Left);
+        if (System.Threading.Interlocked.Exchange(ref _told, null) is { } told) TakeUp(told);
         if (_cutting && double.IsNaN(_cut)) _cut = Soft;
 
         double left = _left, fadeIn = _now.FadeIn, fadeOut = _now.FadeOut;
@@ -171,8 +195,9 @@ public sealed class AudioVoice : IVoice
                 _cut -= _frame;
             }
 
-            float a = (float)(_sample.Between(_position, 0) * shape) * leftGain;
-            float b = (float)(_sample.Between(_position, second) * shape) * rightGain;
+            var (one, other) = _stretch?.Next(_position, _speed) ?? (_sample.Between(_position, 0), _sample.Between(_position, second));
+            float a = (float)(one * shape) * leftGain;
+            float b = (float)(other * shape) * rightGain;
 
             buffer[2 * frame] += a;
             buffer[2 * frame + 1] += b;

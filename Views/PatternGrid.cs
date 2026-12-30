@@ -482,6 +482,12 @@ public sealed class PatternGrid : ThemedControl
         {
             for (int column = 0; column < pattern.ColumnsOn(track); column++)
             {
+                if (pattern.AudioAt(track, line) is { Audio: { } audio } block)
+                {
+                    if (column == 0) DrawAudio(context, metrics, block, audio, line, track, y, text);
+                    continue;
+                }
+
                 var cell = pattern[line, track, column];
 
                 DrawText(context, cell.Note.ToString(),
@@ -501,6 +507,25 @@ public sealed class PatternGrid : ThemedControl
                     cell.Effect.IsNone ? muted : text);
             }
         }
+    }
+
+    /// <summary>Which track is which colour, as on the sequencer.</summary>
+    private readonly TrackColours _tracks = new();
+
+    /// <summary>One line of an audio block: a tint, and the recording's name on the line it starts.</summary>
+    private void DrawAudio(DrawingContext context, PatternMetrics metrics, TrackBlock block, AudioClip audio,
+        int line, int track, double y, Color text)
+    {
+        double room = metrics.TrackWidth(track) - metrics.CharWidth;
+
+        context.FillRectangle(Ink(ThemePalette.Alpha(_tracks.Of(track), 0x40)), new Rect(metrics.TrackX(track), y, room, RowPixels));
+
+        if (line != block.Line || metrics.CharWidth <= 0) return;
+
+        string name = System.IO.Path.GetFileNameWithoutExtension(audio.File);
+        int fits = Math.Max(0, (int)(room / metrics.CharWidth) - 1);
+
+        DrawText(context, name.Length > fits ? name[..fits] : name, metrics.TrackX(track), y, text);
     }
 
     /// <summary>

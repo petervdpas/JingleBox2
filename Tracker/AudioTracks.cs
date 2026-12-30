@@ -48,7 +48,7 @@ public sealed class AudioTracks(ISampleStore samples, Action<AudioVoice> start,
 
             int into = at.Line - block.Line;
             double where = clip.At(into, secondsPerLine);
-            double next = where + secondsPerLine * clip.Speed;
+            double next = where + clip.PerLine(secondsPerLine);
             var voice = was?.Voice;
 
             if (was is null || !GoesOn(was, clip, block, at, where))
@@ -62,7 +62,7 @@ public sealed class AudioTracks(ISampleStore samples, Action<AudioVoice> start,
                 }
 
                 voice = where < sample.Seconds
-                    ? new AudioVoice(sample, track, where, clip.Speed, (clip.Lead + into) * secondsPerLine, rate())
+                    ? new AudioVoice(sample, track, where, clip.Speed, (clip.Lead + into) * secondsPerLine, rate(), clip.Fits)
                     : null;
                 was = null;
             }
@@ -72,7 +72,8 @@ public sealed class AudioTracks(ISampleStore samples, Action<AudioVoice> start,
             if (voice is null || voice.IsFinished) continue;
 
             (voice.Gain, voice.Pan) = level(song, track, (float)clip.Gain);
-            voice.Shape(Left(song, at, block, clip, wholeSong) * secondsPerLine, clip.FadeIn, clip.FadeOut);
+            voice.Shape(Left(song, at, block, clip, wholeSong) * secondsPerLine, clip.FadeIn, clip.FadeOut,
+                        where, clip.PerLine(secondsPerLine) / secondsPerLine);
 
             if (was is null) start(voice);
         }
@@ -86,7 +87,7 @@ public sealed class AudioTracks(ISampleStore samples, Action<AudioVoice> start,
     /// </remarks>
     private static bool GoesOn(Going was, AudioClip clip, TrackBlock block, TrackerPosition at, double where)
     {
-        if (was.Clip.File != clip.File || was.Clip.Semitones != clip.Semitones) return false;
+        if (was.Clip.File != clip.File || was.Clip.Semitones != clip.Semitones || was.Clip.Line != clip.Line) return false;
         if (Math.Abs(was.Next - where) < Near) return true;
         if (was.Clip.Skip != clip.Skip) return false;
 

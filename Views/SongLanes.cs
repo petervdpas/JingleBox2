@@ -18,7 +18,7 @@ namespace JingleBox2.Views;
 /// </summary>
 /// <remarks>
 /// Drag a block to move it, with Control held to leave a copy, and its right end to make it longer
-/// or shorter. Drag over an empty place to pick several, double click one for a new block.
+/// or shorter. An audio block is trimmed by its left end as well. Drag over an empty place to pick several, double click one for a new block.
 ///
 /// What is dragged is drawn where it would land and asked for once, when it is let go, so one
 /// gesture is one step of undo. Where the song has got to is a layer over this one.
@@ -66,11 +66,19 @@ public sealed class SongLanes : ThemedControl
     public static readonly StyledProperty<double> ViewWidthProperty =
         AvaloniaProperty.Register<SongLanes, double>(nameof(ViewWidth));
 
+    /// <summary>Which tracks are audio tracks.</summary>
+    public static readonly StyledProperty<IReadOnlyList<bool>?> AudioTracksProperty =
+        AvaloniaProperty.Register<SongLanes, IReadOnlyList<bool>?>(nameof(AudioTracks));
+
+    /// <summary>Where a recording being dragged over it would land, or nothing.</summary>
+    public static readonly StyledProperty<SongBlock?> LandingProperty =
+        AvaloniaProperty.Register<SongLanes, SongBlock?>(nameof(Landing));
+
     /// <summary>What repaints it, what changes the room it wants, and that it takes the keyboard.</summary>
     static SongLanes()
     {
         AffectsRender<SongLanes>(BlocksProperty, PickedProperty, TrackCountProperty, SongLinesProperty, TrackProperty,
-            BarProperty, LineWidthProperty, ViewWidthProperty);
+            BarProperty, LineWidthProperty, ViewWidthProperty, AudioTracksProperty, LandingProperty);
         AffectsMeasure<SongLanes>(TrackCountProperty, SongLinesProperty, BarProperty, LineWidthProperty, ViewWidthProperty);
         FocusableProperty.OverrideDefaultValue<SongLanes>(true);
     }
@@ -99,6 +107,12 @@ public sealed class SongLanes : ThemedControl
     /// <inheritdoc cref="ViewWidthProperty"/>
     public double ViewWidth { get => GetValue(ViewWidthProperty); set => SetValue(ViewWidthProperty, value); }
 
+    /// <inheritdoc cref="AudioTracksProperty"/>
+    public IReadOnlyList<bool>? AudioTracks { get => GetValue(AudioTracksProperty); set => SetValue(AudioTracksProperty, value); }
+
+    /// <inheritdoc cref="LandingProperty"/>
+    public SongBlock? Landing { get => GetValue(LandingProperty); set => SetValue(LandingProperty, value); }
+
     /// <summary>A block was pressed, or an empty place was; and whether it joins the picked ones.</summary>
     public event Action<SongBlock?, bool>? Pressed;
 
@@ -111,6 +125,9 @@ public sealed class SongLanes : ThemedControl
     /// <summary>A block's end was dragged, to so many lines.</summary>
     public event Action<SongBlock, int>? Resized;
 
+    /// <summary>An audio block's left end was dragged, to a line of the song.</summary>
+    public event Action<SongBlock, int>? Trimmed;
+
     /// <summary>An empty place was double clicked, for a block there.</summary>
     public event Action<SongBlock>? Made;
 
@@ -118,7 +135,7 @@ public sealed class SongLanes : ThemedControl
     public event Action<IReadOnlyList<SongBlock>>? Framed;
 
     /// <summary>What a press took hold of.</summary>
-    private enum Hold { Nothing, Block, End, Frame, New }
+    private enum Hold { Nothing, Block, Start, End, Frame, New }
 
     /// <summary>When a press has become a drag.</summary>
     private readonly IPointerDrag _begun = new PointerDrag();
@@ -128,6 +145,9 @@ public sealed class SongLanes : ThemedControl
 
     /// <summary>Which track is which colour.</summary>
     private readonly TrackColours _colours = new();
+
+    /// <summary>What draws a waveform.</summary>
+    private readonly WavePainter _waves = new();
 
     /// <summary>What is held.</summary>
     private Hold _hold;
@@ -164,6 +184,15 @@ public sealed class SongLanes : ThemedControl
     /// <summary>The track under a height, held to the tracks there are.</summary>
     private int TrackAt(double y) => Math.Clamp((int)Math.Floor(y / LaneHeight), 0, Math.Max(0, TrackCount - 1));
 
+    /// <summary>Whether a track is an audio track.</summary>
+    private bool IsAudio(int track) => AudioTracks is { } audio && track >= 0 && track < audio.Count && audio[track];
+
+    /// <summary>The place under a point: its track, and its line on the step a drag goes by. Nothing below the tracks.</summary>
+    /// <param name="at">The point.</param>
+    public (int Track, int Line)? PlaceAt(Point at) => at.X < 0 || at.Y < 0 || at.Y >= TrackCount * LaneHeight
+        ? null
+        : (TrackAt(at.Y), (int)(at.X / LineWidth / Step) * Step);
+
     /// <summary>The block under a point, or nothing.</summary>
     private SongBlock? Under(Point at)
     {
@@ -176,6 +205,10 @@ public sealed class SongLanes : ThemedControl
 
         return null;
     }
+
+    /// <summary>Whether a point is on the left end of an audio block.</summary>
+    private bool OnStart(SongBlock block, Point at) =>
+        IsAudio(block.Track) && at.X - block.Start * LineWidth <= Math.Min(Edge, block.Length * LineWidth / 3);
 
     /// <summary>Whether a point is on a block's right end.</summary>
     private bool OnEnd(SongBlock block, Point at) =>
@@ -214,7 +247,7 @@ public sealed class SongLanes : ThemedControl
         if (block is { } held)
         {
             _held = held;
-            _hold = OnEnd(held, at) ? Hold.End : Hold.Block;
+            _hold = OnEnd(held, at) ? Hold.End : OnStart(held, at) ? Hold.Start : Hold.Block;
 
             if (!(also && Picked?.Contains(held) == true)) Pressed?.Invoke(held, also);
         }
@@ -244,26 +277,32 @@ public sealed class SongLanes : ThemedControl
 
         if (_hold == Hold.Nothing)
         {
-            Cursor = Under(at) is { } block && OnEnd(block, at) ? OverEnd : null;
+            Cursor = Under(at) is { } block && (OnEnd(block, at) || OnStart(block, at)) ? OverEnd : null;
             return;
         }
 
         _at = at;
         _dragging |= _begun.Begun(_from.X, _from.Y, at.X, at.Y);
         _copy = _hold == Hold.Block && (e.KeyModifiers & KeyModifiers.Control) != 0;
-        Cursor = _hold == Hold.End ? OverEnd : _copy ? Copying : null;
+        Cursor = _hold is Hold.End or Hold.Start ? OverEnd : _copy ? Copying : null;
 
         InvalidateVisual();
     }
 
-    /// <summary>How far the picked blocks would go: lines along and tracks down, held inside the song.</summary>
+    /// <summary>
+    /// How far the picked blocks would go: lines along and tracks down, held inside the song. Down
+    /// only where every one of them lands on a track of its own kind.
+    /// </summary>
     private (int Lines, int Tracks) Carried()
     {
         var picked = Picked is { Count: > 0 } several ? several : new[] { _held };
 
-        return (Math.Max(Steps(_at.X - _from.X), -picked.Min(block => block.Start)),
-                Math.Clamp(TrackAt(_at.Y) - TrackAt(_from.Y), -picked.Min(block => block.Track),
-                           Math.Max(0, TrackCount - 1 - picked.Max(block => block.Track))));
+        int tracks = Math.Clamp(TrackAt(_at.Y) - TrackAt(_from.Y), -picked.Min(block => block.Track),
+                                Math.Max(0, TrackCount - 1 - picked.Max(block => block.Track)));
+
+        if (picked.Any(block => IsAudio(block.Track) != IsAudio(block.Track + tracks))) tracks = 0;
+
+        return (Math.Max(Steps(_at.X - _from.X), -picked.Min(block => block.Start)), tracks);
     }
 
     /// <summary>How long the held block would be.</summary>
@@ -272,6 +311,19 @@ public sealed class SongLanes : ThemedControl
         int end = (int)Math.Round(_at.X / LineWidth / Step, MidpointRounding.AwayFromZero) * Step;
 
         return Math.Max(Math.Min(Step, _held.Length), end - _held.Start);
+    }
+
+    /// <summary>Where the held audio block would start.</summary>
+    /// <remarks>No further back than the beginning of its recording.</remarks>
+    private int Trimming()
+    {
+        int start = (int)Math.Round(_at.X / LineWidth / Step, MidpointRounding.AwayFromZero) * Step;
+        int first = 0;
+
+        if ((Blocks ?? Array.Empty<LaneBlock>()).FirstOrDefault(one => one.Block == _held)?.Audio is { } audio)
+            first = _held.Start - (int)Math.Floor(audio.Clip.At(0, audio.SecondsPerLine) / audio.Clip.PerLine(audio.SecondsPerLine) + 1e-6);
+
+        return Math.Clamp(start, Math.Max(0, first), Math.Max(0, _held.End - Math.Min(Step, _held.Length)));
     }
 
     /// <summary>The frame being drawn.</summary>
@@ -289,8 +341,8 @@ public sealed class SongLanes : ThemedControl
 
         if (_hold == Hold.Nothing) return;
 
-        var (hold, dragged, copy, held, carried, length, frame) =
-            (_hold, _dragging, _copy, _held, Carried(), Stretched(), Frame);
+        var (hold, dragged, copy, held, carried, length, start, frame) =
+            (_hold, _dragging, _copy, _held, Carried(), Stretched(), Trimming(), Frame);
 
         Drop();
         e.Pointer.Capture(null);
@@ -301,6 +353,7 @@ public sealed class SongLanes : ThemedControl
 
         if (hold == Hold.Block) Moved?.Invoke(carried.Lines, carried.Tracks, copy);
         if (hold == Hold.End) Resized?.Invoke(held, length);
+        if (hold == Hold.Start) Trimmed?.Invoke(held, start);
         if (hold == Hold.Frame) Framed?.Invoke(Inside(frame));
     }
 
@@ -364,7 +417,11 @@ public sealed class SongLanes : ThemedControl
 
             if (_hold == Hold.End && _dragging && block == _held) block = block with { Length = Stretched() };
 
-            Paint(context, palette, block, one.Notes, Picked?.Contains(one.Block) == true || framed.Contains(one.Block),
+            int from = _hold == Hold.Start && _dragging && block == _held ? Trimming() - block.Start : 0;
+
+            block = block with { Start = block.Start + from, Length = block.Length - from };
+
+            Paint(context, palette, block, one.Notes, one.Audio, from, Picked?.Contains(one.Block) == true || framed.Contains(one.Block),
                   !_copy && going.Contains(one.Block) ? 0.3 : 1);
         }
 
@@ -374,25 +431,28 @@ public sealed class SongLanes : ThemedControl
 
             foreach (var one in (Blocks ?? Array.Empty<LaneBlock>()).Where(one => going.Contains(one.Block)))
                 Paint(context, palette, new SongBlock(one.Block.Track + tracks, one.Block.Start + lines, one.Block.Length),
-                      one.Notes, true, 0.9);
+                      one.Notes, one.Audio, 0, true, 0.9);
         }
 
-        if (_hold == Hold.New)
-            Paint(context, palette, _dragging ? _held with { Length = Stretched() } : _held, Array.Empty<RollNote>(), true, 1);
+        if (_hold == Hold.New && !IsAudio(_held.Track))
+            Paint(context, palette, _dragging ? _held with { Length = Stretched() } : _held, Array.Empty<RollNote>(), null, 0, true, 1);
+
+        if (Landing is { } landing) Paint(context, palette, landing, Array.Empty<RollNote>(), null, 0, true, 0.6);
 
         if (_hold == Hold.Frame && _dragging)
             context.DrawRectangle(palette.AccentTint(40), new Pen(palette.AccentBrush, 1), Frame);
     }
 
     /// <summary>
-    /// One block: its track's colour, a darker head to take hold of, and its notes, spread by how high they are.
+    /// One block: its track's colour, a darker head to take hold of, and its notes, spread by how high
+    /// they are, or its waveform with the recording's name over it.
     /// </summary>
     /// <remarks>
     /// Over the range the block's own notes cover, held to an octave at the least so a part on one
     /// note is a line through the middle rather than something at the top.
     /// </remarks>
     private void Paint(DrawingContext context, ThemePalette palette, SongBlock block, IReadOnlyList<RollNote> notes,
-                       bool picked, double solid)
+                       LaneAudio? audio, int into, bool picked, double solid)
     {
         var colour = _colours.Of(block.Track);
         var where = Where(block);
@@ -406,6 +466,21 @@ public sealed class SongLanes : ThemedControl
         {
             context.FillRectangle(new SolidColorBrush(ThemePalette.Alpha(colour, picked ? (byte)0xFF : (byte)0xB0)),
                 new Rect(where.X, where.Y, where.Width, 9));
+
+            if (audio is not null)
+            {
+                var ink = new SolidColorBrush(ThemePalette.Shade(colour, palette.IsLightBackground ? -0.55 : 0.55));
+
+                _waves.Draw(context, ink, new Rect(where.X, where.Y + 21, where.Width, where.Height - 23), audio, into, block.Length, LineWidth);
+
+                var name = new FormattedText(audio.Name, System.Globalization.CultureInfo.InvariantCulture,
+                    FlowDirection.LeftToRight, Typeface.Default, 10, palette.TextBrush)
+                {
+                    MaxTextWidth = Math.Max(1, where.Width - 8), MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis
+                };
+
+                if (where.Width > 20) context.DrawText(name, new Point(where.X + 5, where.Y + 9));
+            }
 
             if (notes.Count > 0)
             {
