@@ -4,12 +4,18 @@ name: winget
 #
 # Two ways, decided by whether winget-pkgs has the package yet. Once it has, winget-releaser works
 # the manifest out from the release itself. Before that, winget-releaser cannot help, since it can
-# only update a package that exists, so the committed manifest in packaging/winget/manifest is
-# put on a branch of the fork and offered as a pull request through GitHub's own API. Not with
+# only update a package that exists, so the manifest in packaging/winget/manifest is put on a
+# branch of the fork and offered as a pull request through GitHub's own API. Not with
 # wingetcreate: its newest release knows manifest schemas up to 1.12, and winget-pkgs refuses
-# anything older than 1.28. That manifest has to name the release being sent:
-# packaging/winget/update.sh points it at one, and a manifest naming another version is refused
-# rather than submitted.
+# anything older than 1.28.
+#
+# The committed manifest is the text of it and never has to name the release being sent: the
+# installer's checksum exists only once the release does, so packaging/winget/update.sh fills in
+# the version, the address, the checksum and the date here, in the runner's own copy.
+#
+# While a first submission is open and waiting for a moderator, a newer release is not sent beside
+# it: that would be a second pull request for a package they are still looking at. The run says
+# which one is open and ends well. Close that one and run this by hand to send a newer version.
 #
 # Triggered by the release workflow finishing rather than by the release being published: a
 # release made with the workflow's own token does not start other workflows.
@@ -33,7 +39,7 @@ jobs:
   winget:
     name: Submit to winget
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
 
     steps:
       - name: Tag
@@ -63,10 +69,17 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         if: steps.tag.outputs.send == 'new'
         with:
           ref: master
+
+      - name: Point the manifest at the release
+        if: steps.tag.outputs.send == 'new'
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: packaging/winget/update.sh "$TAG"
 
       - name: Submit the first version
         if: steps.tag.outputs.send == 'new'
@@ -77,12 +90,13 @@ jobs:
         run: |
           set -euo pipefail
           DIR=packaging/winget/manifest
-          NAMED="$(sed -n 's/^PackageVersion:[[:space:]]*//p' "$DIR/PetervdPas.JingleBox2.yaml" | tr -d '\r')"
-          if [ "$NAMED" != "$VERSION" ]; then
-            echo "::error title=Not sent to winget::the manifest in $DIR names $NAMED, not $VERSION; run packaging/winget/update.sh v$VERSION, push, and run this again"
-            exit 1
-          fi
           OWNER="$(gh api user --jq .login)"
+          OPEN="$(gh pr list -R microsoft/winget-pkgs --author "$OWNER" --state open --limit 100 \
+            --json title,url --jq '[.[] | select(.title | contains("PetervdPas.JingleBox2"))][0].url // ""')"
+          if [ -n "$OPEN" ]; then
+            echo "::notice title=Not sent to winget::$OPEN is still waiting for a moderator, so $VERSION was not sent beside it"
+            exit 0
+          fi
           FORK="$OWNER/winget-pkgs"
           BRANCH="PetervdPas.JingleBox2-$VERSION"
           TARGET="manifests/p/PetervdPas/JingleBox2/$VERSION"

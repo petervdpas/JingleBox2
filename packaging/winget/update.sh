@@ -7,12 +7,13 @@
 #   packaging/winget/update.sh            the newest tag
 #   packaging/winget/update.sh v2.6.14    that release
 #
-# The folder is what the first version is submitted from. .github/workflows/winget.yml does that
-# itself while winget-pkgs does not have the package yet: point the manifest at the release, push,
-# and run that workflow from the Actions tab with the release's tag. It refuses a manifest naming
-# a different version. Once winget-pkgs has the package, the same workflow sends every release on
-# its own and works the manifest out from the release, so this script is only for that first
-# submission and for trying a release from its manifest.
+# .github/workflows/winget.yml runs this itself for the release it is sending, while winget-pkgs
+# does not have the package yet, so nothing has to be run or committed for a release. Once
+# winget-pkgs has the package, the manifest is worked out from the release and this is not used.
+# Run by hand it is for trying a release from its manifest.
+#
+# GH_TOKEN is used where there is one: GitHub allows few anonymous requests from one address, and
+# a runner shares its address with everybody else's.
 #
 # The SHA256 is the one GitHub keeps for the uploaded file. Where an older release has none, the
 # installer is downloaded and hashed instead. A release that is not published yet, or has no
@@ -38,7 +39,10 @@ fi
 ASSET="JingleBox2-Setup-$VER.exe"
 URL="https://github.com/$REPO/releases/download/$TAG/$ASSET"
 
-if ! release="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/tags/$TAG")"; then
+AUTH=()
+if [ -n "${GH_TOKEN:-}" ]; then AUTH=(-H "Authorization: Bearer $GH_TOKEN"); fi
+
+if ! release="$(curl -fsSL "${AUTH[@]}" "https://api.github.com/repos/$REPO/releases/tags/$TAG")"; then
   echo "ERROR: $TAG is not a published release on GitHub yet"
   exit 1
 fi
