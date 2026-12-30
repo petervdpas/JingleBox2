@@ -10,6 +10,7 @@ using JingleBox2.Midi;
 using JingleBox2.Tracker;
 using JingleBox2.Tracker.Interfaces;
 using JingleBox2.Tracker.Records;
+using JingleBox2.ViewModels.Enums;
 using JingleBox2.ViewModels.Records;
 
 namespace JingleBox2.ViewModels;
@@ -48,6 +49,9 @@ public sealed partial class SequencerViewModel : ObservableObject
 
     /// <summary>Notes carried together.</summary>
     private readonly IRollDrag _drag = new RollDrag();
+
+    /// <summary>What the commands on picked notes come to.</summary>
+    private readonly INoteEdit _shape = new NoteEdit();
 
     /// <summary>What each pattern reads as, kept until it changes.</summary>
     private readonly Dictionary<Pattern, IReadOnlyList<RollNote>[]> _read = new();
@@ -135,7 +139,11 @@ public sealed partial class SequencerViewModel : ObservableObject
     [ObservableProperty] private bool showsChain;
 
     /// <summary>Whether a drag over an empty place draws rather than selects.</summary>
-    [ObservableProperty] private bool draws;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Selects))]
+    [NotifyPropertyChangedFor(nameof(Draws))]
+    [NotifyPropertyChangedFor(nameof(Erases))]
+    private RollTool tool;
 
     /// <summary>How many lines a step of the roll's grid is.</summary>
     [ObservableProperty]
@@ -166,6 +174,23 @@ public sealed partial class SequencerViewModel : ObservableObject
 
     /// <summary>How many bars of the song come before the pattern on the roll.</summary>
     public int BarsBefore => Tracker.Song.LineOf(Slot, 0) / Bar;
+
+    /// <summary>Whether a press picks notes.</summary>
+    public bool Selects => Tool == RollTool.Select;
+
+    /// <summary>Whether a press on an empty place draws a note.</summary>
+    public bool Draws => Tool == RollTool.Draw;
+
+    /// <summary>Whether a press takes notes out.</summary>
+    public bool Erases => Tool == RollTool.Erase;
+
+    /// <summary>Takes a tool in the hand.</summary>
+    [RelayCommand]
+    private void Take(RollTool wanted) => Tool = wanted;
+
+    /// <summary>Takes a tool in the hand, or puts it down for the one that picks where it already is.</summary>
+    /// <param name="wanted">The tool.</param>
+    public void Turn(RollTool wanted) => Tool = Tool == wanted ? RollTool.Select : wanted;
 
     /// <summary>Whether any note is picked out.</summary>
     public bool HasSelected => Selected.Count > 0;
@@ -331,6 +356,7 @@ public sealed partial class SequencerViewModel : ObservableObject
     }
 
     /// <summary>Reads the song, both halves of it.</summary>
+    /// <remarks>The same notes read again are not said again, since new notes end a drag on the roll.</remarks>
     private void Read()
     {
         var song = Tracker.Song;
@@ -345,9 +371,12 @@ public sealed partial class SequencerViewModel : ObservableObject
 
         ReadLanes(song);
 
-        Notes = Shown is { } shown && Track < shown.TrackCount
+        IReadOnlyList<RollNote> notes = Shown is { } shown && Track < shown.TrackCount
             ? NotesOf(shown)[Track].Select(note => note with { Open = note.Open && !_edit.Ends(song, Slot, Track, note.Column) }).ToList()
             : Array.Empty<RollNote>();
+
+        if (!notes.SequenceEqual(Notes)) Notes = notes;
+
         Lines = Shown?.Lines ?? 0;
         Selected = Notes.Where(note => Selected.Any(note.SamePlace)).ToList();
 
@@ -679,8 +708,10 @@ public sealed partial class SequencerViewModel : ObservableObject
     /// <param name="what">What it is, as the undo step is called.</param>
     /// <param name="changes">The changes.</param>
     /// <param name="gathered">Whether it belongs to the step before it.</param>
+    /// <param name="picked">Notes that stay picked where nothing happens to them, beside the ones put down.</param>
     /// <returns>Whether there was room for it.</returns>
-    public bool Apply(string what, IReadOnlyList<RollChange> changes, bool gathered = false)
+    public bool Apply(string what, IReadOnlyList<RollChange> changes, bool gathered = false,
+                      IReadOnlyList<RollNote>? picked = null)
     {
         if (Shown is not { } pattern || changes.Count == 0) return false;
 
@@ -708,7 +739,8 @@ public sealed partial class SequencerViewModel : ObservableObject
                     _edit.Close(Tracker.Song, Slot, Track, note.Column);
         }, gathered);
 
-        Selected = put;
+        Selected = put.Concat((picked ?? Array.Empty<RollNote>())
+            .Where(note => !changes.Any(change => change.Was is { } was && was.SamePlace(note)))).ToList();
         Refresh();
 
         if (Selected.Count > 0) Tracker.Status = Selected.Count == 1 ? Said(Selected[0]) : Counted(Selected.Count, "note");
@@ -829,17 +861,67 @@ public sealed partial class SequencerViewModel : ObservableObject
         Apply(what, put);
     }
 
+    /// <summary>Does what a command comes to, or says why it comes to nothing.</summary>
+    private void Shape(string what, IReadOnlyList<RollChange> changes, string nothing)
+    {
+        if (changes.Count == 0) Tracker.Status = nothing;
+        else Apply(what, changes, picked: Selected);
+    }
+
+    /// <summary>What a command is about: the picked notes, or every note shown where none is picked.</summary>
+    private IReadOnlyList<RollNote> Meant => HasSelected ? Selected : Notes;
+
+    /// <summary>Puts the starts of the picked notes on the grid, or of every note where none is picked.</summary>
+    [RelayCommand]
+    private void Quantize() =>
+        Shape("quantizing notes", _shape.Quantized(Meant, Step, Lines), "Every note is on the grid already");
+
+    /// <summary>Holds the picked notes longer or shorter.</summary>
+    /// <param name="steps">How many steps of the grid longer, negative for shorter.</param>
+    public void Lengthen(int steps)
+    {
+        if (HasSelected) Shape("a note's length", _shape.Longer(Selected, steps * Step, Lines), "No longer and no shorter than that");
+    }
+
+    /// <summary>Holds each picked note until the next, or every note where none is picked.</summary>
+    public void Legato() => Shape("legato", _shape.Legato(Meant), "Every note already reaches the next");
+
+    /// <summary>Cuts the picked notes in two at the marker, or every note that crosses it where none is picked.</summary>
+    public void SplitNotes() =>
+        Shape("splitting notes", _shape.Split(Meant, RollMarker), "No note crosses the marker");
+
+    /// <summary>Makes the picked notes on each key into one.</summary>
+    public void JoinNotes() =>
+        Shape("joining notes", _shape.Joined(Selected), "Pick two or more notes on the same key to join them");
+
     /// <summary>Sets how loud notes are, one turn of a wheel being one step of undo.</summary>
     /// <param name="these">The notes.</param>
     /// <param name="volume">The volume column's own number, held to what it can be.</param>
     public void Level(IReadOnlyList<RollNote> these, int volume)
     {
         int wanted = Math.Clamp(volume, 0, TrackerCell.MaxVolume);
+
+        Levels(these, these.Select(note => new RollChange(note, note with { Volume = wanted })).ToList());
+    }
+
+    /// <summary>Makes notes louder by the same amount, so the differences between them stay.</summary>
+    /// <param name="these">The notes.</param>
+    /// <param name="by">How much, negative for softer.</param>
+    public void Louder(IReadOnlyList<RollNote> these, int by)
+    {
+        var changes = _shape.Louder(these, by);
+
+        if (changes.Count > 0) Levels(these, changes);
+    }
+
+    /// <summary>Writes loudnesses, gathered with the ones just before where they are the same notes'.</summary>
+    private void Levels(IReadOnlyList<RollNote> these, IReadOnlyList<RollChange> changes)
+    {
         bool gathered = _since.Elapsed - _levelled < SameTurn && Tracker.History.NextUndo == LevelStep
                         && ReferenceEquals(Tracker.History.UndoIsAbout, Shown) && _levelledNotes.Count == these.Count
                         && these.All(note => _levelledNotes.Any(note.SamePlace));
 
-        Apply(LevelStep, these.Select(note => new RollChange(note, note with { Volume = wanted })).ToList(), gathered);
+        Apply(LevelStep, changes, gathered, these);
 
         _levelled = _since.Elapsed;
         _levelledNotes = these;

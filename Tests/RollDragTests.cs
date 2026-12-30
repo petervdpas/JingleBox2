@@ -57,6 +57,16 @@ public class RollDragTests
     public void Stretching(int line, int length, double by, int to) =>
         Assert.Equal((line, to), _drag.Stretched(line, length, by, 4, 64));
 
+    /// <summary>A start that is dragged leaves the end where it was, and never passes it.</summary>
+    [Theory]
+    [InlineData(8, 8, 4.2, 12, 4)]
+    [InlineData(8, 8, -3.0, 4, 12)]
+    [InlineData(8, 8, 1.0, 8, 8)]
+    [InlineData(8, 8, 40.0, 15, 1)]
+    [InlineData(2, 4, -40.0, 0, 6)]
+    public void Trimming(int line, int length, double by, int to, int held) =>
+        Assert.Equal((to, held), _drag.Trimmed(line, length, by, 4));
+
     /// <summary>Notes carried together stop together, sideways and up and down.</summary>
     [Theory]
     [InlineData(4, 2, 4, 2)]

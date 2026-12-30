@@ -54,6 +54,13 @@ public interface IRollDrag
     /// <param name="lines">How long the pattern is.</param>
     (int Line, int Length) Stretched(int line, int length, double by, int grid, int lines);
 
+    /// <summary>A note whose start was taken hold of, its start pulled onto the grid and its end left.</summary>
+    /// <param name="line">Where it started.</param>
+    /// <param name="length">How long it was.</param>
+    /// <param name="by">How far the pointer has gone.</param>
+    /// <param name="grid">How many lines a step is.</param>
+    (int Line, int Length) Trimmed(int line, int length, double by, int grid);
+
     /// <summary>
     /// Several notes carried together, stopped where the first of them would leave the roll.
     /// </summary>

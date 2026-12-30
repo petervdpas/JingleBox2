@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using JingleBox2.Rack.Controls;
@@ -11,6 +12,7 @@ using JingleBox2.Tracker.Interfaces;
 using JingleBox2.Tracker.Records;
 using JingleBox2.UI;
 using JingleBox2.UI.Interfaces;
+using JingleBox2.ViewModels.Enums;
 
 namespace JingleBox2.Views;
 
@@ -18,10 +20,15 @@ namespace JingleBox2.Views;
 /// One track's notes on a piano roll: keys up the side, bars along, and a bar for every note.
 /// </summary>
 /// <remarks>
-/// Double click an empty place for a note and drag on to say how long it is; drag over an empty
-/// place to pick several. Drag notes to move them, with Control held to leave a copy, and an end to
-/// make them longer or shorter. Double click or right click one to take it out. With
-/// <see cref="Draws"/> on, a single press on an empty place draws.
+/// Press a note to pick it, with Shift for one more or one less, and drag to move what is picked,
+/// with Control held to leave a copy. Either end of a note is where it is stretched from. Over an
+/// empty place a drag frames several, and a double click puts a note down. <see cref="Tool"/> is
+/// what a plain press does instead: draw on an empty place, or take out what it touches. Shift
+/// frames with the drawing tool in the hand too, and so does a press past the end of the pattern,
+/// where there is nothing to draw on.
+///
+/// A second click on a note takes it out when it is let go and never as it lands, since picking a
+/// note and at once dragging it is the same two presses.
 ///
 /// **Nothing is written while a hand is still moving.** What is dragged is drawn where it would
 /// land and asked for once, when it is let go: a note carried over others would otherwise take
@@ -70,8 +77,8 @@ public sealed class PianoRollGrid : ThemedControl
         AvaloniaProperty.Register<PianoRollGrid, int>(nameof(UsualLength), TrackerTiming.DefaultLinesPerBeat);
 
     /// <summary>Whether a press on an empty place draws a note rather than starting a frame.</summary>
-    public static readonly StyledProperty<bool> DrawsProperty =
-        AvaloniaProperty.Register<PianoRollGrid, bool>(nameof(Draws));
+    public static readonly StyledProperty<RollTool> ToolProperty =
+        AvaloniaProperty.Register<PianoRollGrid, RollTool>(nameof(Tool));
 
     /// <summary>Which track it is, for its colour.</summary>
     public static readonly StyledProperty<int> TrackProperty =
@@ -111,8 +118,8 @@ public sealed class PianoRollGrid : ThemedControl
     /// <inheritdoc cref="UsualLengthProperty"/>
     public int UsualLength { get => GetValue(UsualLengthProperty); set => SetValue(UsualLengthProperty, value); }
 
-    /// <inheritdoc cref="DrawsProperty"/>
-    public bool Draws { get => GetValue(DrawsProperty); set => SetValue(DrawsProperty, value); }
+    /// <inheritdoc cref="ToolProperty"/>
+    public RollTool Tool { get => GetValue(ToolProperty); set => SetValue(ToolProperty, value); }
 
     /// <inheritdoc cref="TrackProperty"/>
     public int Track { get => GetValue(TrackProperty); set => SetValue(TrackProperty, value); }
@@ -126,8 +133,8 @@ public sealed class PianoRollGrid : ThemedControl
     /// <summary>Notes were moved, stretched or copied: as they were, as they should be, and whether the first stay.</summary>
     public event Action<IReadOnlyList<RollNote>, IReadOnlyList<RollNote>, bool>? Changed;
 
-    /// <summary>A note was double clicked or right clicked.</summary>
-    public event Action<RollNote>? Removed;
+    /// <summary>Notes were rubbed out or double clicked.</summary>
+    public event Action<IReadOnlyList<RollNote>>? Removed;
 
     /// <summary>Which notes are picked was changed.</summary>
     public event Action<IReadOnlyList<RollNote>>? Picked;
@@ -142,7 +149,7 @@ public sealed class PianoRollGrid : ThemedControl
     public event Action? LetGo;
 
     /// <summary>What a press took hold of.</summary>
-    private enum Hold { Nothing, Notes, Ends, New, Frame }
+    private enum Hold { Nothing, Notes, Starts, Ends, New, Frame, Gone }
 
     /// <summary>What a drag comes to in lines.</summary>
     private readonly IRollDrag _drag = new RollDrag();
@@ -177,8 +184,29 @@ public sealed class PianoRollGrid : ThemedControl
     /// <summary>Whether Control is held, which leaves a copy.</summary>
     private bool _copy;
 
+    /// <summary>Whether the press was Shift or Control on a picked note, which unpicks it if nothing is dragged.</summary>
+    private bool _drop;
+
+    /// <summary>Whether the press was the second of two, which takes the note out if nothing is dragged.</summary>
+    private bool _again;
+
+    /// <summary>How far round the pointer is kept in view while something is dragged.</summary>
+    private const double Near = 24;
+
+    /// <summary>How far apart a sweep is looked at, less than the narrowest note and the height of a key.</summary>
+    private const double SweepStep = 2;
+
     /// <summary>The pointer over a note's end.</summary>
     private static readonly Cursor OverEnd = new(StandardCursorType.SizeWestEast);
+
+    /// <summary>The pointer over a note that can be carried.</summary>
+    private static readonly Cursor OverNote = new(StandardCursorType.SizeAll);
+
+    /// <summary>The pointer where a press draws.</summary>
+    private static readonly Cursor OverEmpty = new(StandardCursorType.Cross);
+
+    /// <summary>The pointer over a note a press takes out.</summary>
+    private static readonly Cursor OverGone = new(StandardCursorType.No);
 
     /// <summary>Whether a hand has hold of something, in which case the view is to stay still.</summary>
     public bool IsHeld => _hold != Hold.Nothing;
@@ -210,7 +238,47 @@ public sealed class PianoRollGrid : ThemedControl
             .OrderBy(note => IsPicked(note) ? 0 : 1).Select(note => (RollNote?)note).FirstOrDefault();
     }
 
-    /// <summary>Whether a point is on the end of a note rather than on its body.</summary>
+    /// <summary>Whether a place on a note is its left end, which is what changes where it starts.</summary>
+    private bool OnStart(RollNote note, Point at) =>
+        at.X - note.Line * LineWidth <= Math.Min(Edge, note.Length * LineWidth / 3);
+
+    /// <summary>What the pointer looks like at a place, which says what a press there would do.</summary>
+    private Cursor? Over(Point at)
+    {
+        if (IsPast(at)) return null;
+
+        var under = Under(at);
+
+        if (Tool == RollTool.Erase) return under is null ? null : OverGone;
+        if (under is not { } note) return Tool == RollTool.Draw ? OverEmpty : null;
+
+        return OnEnd(note, at) || OnStart(note, at) ? OverEnd : OverNote;
+    }
+
+    /// <summary>Whether a place is past the end of the pattern.</summary>
+    private bool IsPast(Point at) => at.X >= Lines * LineWidth;
+
+    /// <summary>Puts the marker on the step a place is in, if the pattern reaches that far.</summary>
+    private void Place(Point at)
+    {
+        if (IsPast(at)) return;
+
+        int step = Math.Max(1, Step);
+
+        Placed?.Invoke((int)(at.X / LineWidth / step) * step);
+    }
+
+    /// <summary>Takes hold of every note between two places, so a quick sweep misses none.</summary>
+    private void Sweep(Point from, Point to)
+    {
+        int steps = Math.Max(1, (int)(Point.Distance(from, to) / SweepStep));
+
+        for (int i = 0; i <= steps; i++)
+            if (Under(from + (to - from) * (i / (double)steps)) is { } note && !_held.Any(note.SamePlace))
+                _held = _held.Append(note).ToList();
+    }
+
+    /// <summary>Whether a place on a note is its right end, which is what changes its length.</summary>
     private bool OnEnd(RollNote note, Point at) =>
         note.End * LineWidth - at.X <= Math.Min(Edge, note.Length * LineWidth / 3);
 
@@ -225,14 +293,15 @@ public sealed class PianoRollGrid : ThemedControl
 
         Focus();
 
-        if (Lines <= 0 || at.X >= Lines * LineWidth || IsHeld) return;
+        if (Lines <= 0 || IsHeld) return;
 
         var under = Under(at);
 
-        if (buttons.IsRightButtonPressed || (buttons.IsLeftButtonPressed && e.ClickCount == 2 && under is not null))
+        if (buttons.IsRightButtonPressed)
         {
-            if (under is { } gone) Removed?.Invoke(gone);
-            e.Handled = true;
+            if (under is { } about && !IsPicked(about)) Picked?.Invoke(new[] { about });
+
+            Place(at);
 
             return;
         }
@@ -241,9 +310,16 @@ public sealed class PianoRollGrid : ThemedControl
 
         _from = _at = at;
         _dragging = false;
-        _copy = false;
+        _copy = _drop = _again = false;
 
-        if (under is { } note)
+        if (Tool == RollTool.Erase)
+        {
+            _hold = Hold.Gone;
+            _held = Array.Empty<RollNote>();
+            Picked?.Invoke(_held);
+            Sweep(at, at);
+        }
+        else if (under is { } note)
         {
             var picked = Selected ?? Array.Empty<RollNote>();
 
@@ -252,18 +328,18 @@ public sealed class PianoRollGrid : ThemedControl
 
             _note = note;
             _held = picked;
-            _hold = OnEnd(note, at) ? Hold.Ends : Hold.Notes;
+            _hold = OnEnd(note, at) ? Hold.Ends : OnStart(note, at) ? Hold.Starts : Hold.Notes;
+            _drop = also && IsPicked(note);
+            _again = !also && e.ClickCount == 2;
 
             Picked?.Invoke(picked);
             Struck?.Invoke(note.Note, note.Volume);
         }
         else
         {
-            _hold = Draws || e.ClickCount == 2 ? Hold.New : Hold.Frame;
+            _hold = !also && !IsPast(at) && (Tool == RollTool.Draw || e.ClickCount == 2) ? Hold.New : Hold.Frame;
 
-            int step = Math.Max(1, Step);
-
-            Placed?.Invoke((int)(at.X / LineWidth / step) * step);
+            Place(at);
 
             if (_hold == Hold.New) Struck?.Invoke(KeyAt(at.Y), TrackerCell.NoVolume);
             if (!also) Picked?.Invoke(Array.Empty<RollNote>());
@@ -284,16 +360,20 @@ public sealed class PianoRollGrid : ThemedControl
 
         if (!IsHeld)
         {
-            Cursor = Under(at) is { } note && OnEnd(note, at) ? OverEnd : null;
+            Cursor = Over(at);
 
             return;
         }
+
+        if (_hold == Hold.Gone) Sweep(_at, at);
 
         _at = at;
         _dragging |= _begun.Begun(_from.X, _from.Y, at.X, at.Y);
         _copy = _hold == Hold.Notes && (e.KeyModifiers & KeyModifiers.Control) != 0;
 
         Land();
+
+        if (_dragging) this.BringIntoView(new Rect(at.X - Near, at.Y - Near, 2 * Near, 2 * Near));
     }
 
     /// <summary>Works out what letting go here would leave, and sounds the key it is on.</summary>
@@ -318,6 +398,15 @@ public sealed class PianoRollGrid : ThemedControl
             _landing = _held.Select(note =>
             {
                 var (line, length) = _drag.Stretched(note.Line, note.Length, by, Step, Lines);
+
+                return note with { Line = line, Length = length };
+            }).ToList();
+        }
+        else if (_dragging && _hold == Hold.Starts)
+        {
+            _landing = _held.Select(note =>
+            {
+                var (line, length) = _drag.Trimmed(note.Line, note.Length, by, Step);
 
                 return note with { Line = line, Length = length };
             }).ToList();
@@ -350,15 +439,27 @@ public sealed class PianoRollGrid : ThemedControl
         if (!IsHeld) return;
 
         var (hold, dragged, copy, held, landing, frame) = (_hold, _dragging, _copy, _held, _landing, Frame);
+        var (note, drop, again) = (_note, _drop, _again);
 
         End();
         e.Pointer.Capture(null);
         e.Handled = true;
 
         if (hold == Hold.New && landing.Count == 1) Drawn?.Invoke(landing[0].Line, landing[0].Length, landing[0].Note);
-        if (!dragged) return;
+        if (hold == Hold.Gone && held.Count > 0) Removed?.Invoke(held);
 
-        if (hold is Hold.Notes or Hold.Ends && landing.Count == held.Count) Changed?.Invoke(held, landing, copy);
+        if (!dragged)
+        {
+            if (hold is not (Hold.Notes or Hold.Starts or Hold.Ends)) return;
+
+            if (again) Removed?.Invoke(new[] { note });
+            else if (drop) Picked?.Invoke(held.Where(other => !other.SamePlace(note)).ToList());
+            else if (e.KeyModifiers == KeyModifiers.None) Picked?.Invoke(new[] { note });
+
+            return;
+        }
+
+        if (hold is Hold.Notes or Hold.Starts or Hold.Ends && landing.Count == held.Count) Changed?.Invoke(held, landing, copy);
         if (hold == Hold.Frame) Picked?.Invoke(Inside(frame));
     }
 
@@ -428,7 +529,8 @@ public sealed class PianoRollGrid : ThemedControl
         var colour = _colours.Of(Track);
         var edge = new Pen(new SolidColorBrush(ThemePalette.Shade(colour, -0.35)), 1);
         var picked = new Pen(palette.TextBrush, 1.5);
-        bool going = _landing.Count > 0 && !_copy && _hold is Hold.Notes or Hold.Ends;
+        var lit = ThemePalette.Shade(colour, palette.IsLightBackground ? -0.3 : 0.5);
+        bool going = _landing.Count > 0 && !_copy && _hold is Hold.Notes or Hold.Starts or Hold.Ends;
         var framed = _hold == Hold.Frame && _dragging ? Inside(Frame) : null;
 
         foreach (var note in Notes ?? Array.Empty<RollNote>())
@@ -439,8 +541,16 @@ public sealed class PianoRollGrid : ThemedControl
                 continue;
             }
 
-            Paint(context, note, new SolidColorBrush(ThemePalette.Alpha(colour, Strength(note.Volume))),
-                framed?.Contains(note) ?? IsPicked(note) ? picked : edge);
+            if (_hold == Hold.Gone && _held.Any(note.SamePlace))
+            {
+                Paint(context, note, new SolidColorBrush(ThemePalette.Alpha(colour, 0x30)), null);
+                continue;
+            }
+
+            bool chosen = framed?.Contains(note) ?? IsPicked(note);
+
+            Paint(context, note, new SolidColorBrush(ThemePalette.Alpha(chosen ? lit : colour, Strength(note.Volume))),
+                chosen ? picked : edge);
         }
 
         foreach (var note in _landing)

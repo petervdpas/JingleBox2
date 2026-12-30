@@ -64,7 +64,7 @@ public sealed class VelocityLane : ThemedControl
     /// <inheritdoc cref="TrackProperty"/>
     public int Track { get => GetValue(TrackProperty); set => SetValue(TrackProperty, value); }
 
-    /// <summary>Notes were set to a volume.</summary>
+    /// <summary>Notes were made louder by so much, or softer where it is negative.</summary>
     public event Action<IReadOnlyList<RollNote>, int>? Levelled;
 
     /// <summary>Which track is which colour.</summary>
@@ -75,6 +75,12 @@ public sealed class VelocityLane : ThemedControl
 
     /// <summary>How loud they would be.</summary>
     private int _volume;
+
+    /// <summary>How loud the note was that was taken hold of.</summary>
+    private int _was;
+
+    /// <summary>How loud a held note is where the pointer is now.</summary>
+    private int Held(RollNote note) => Math.Clamp(Loud(note) + _volume - _was, 0, TrackerCell.MaxVolume);
 
     /// <summary>How loud a note is, full where nothing says.</summary>
     private static int Loud(RollNote note) => note.Volume == TrackerCell.NoVolume ? TrackerCell.MaxVolume : note.Volume;
@@ -105,6 +111,7 @@ public sealed class VelocityLane : ThemedControl
         if (near.Count == 0) return;
 
         _held = Selected is { } picked && picked.Contains(near[0]) ? picked : new[] { near[0] };
+        _was = Loud(near[0]);
         _volume = At(at.Y);
 
         e.Pointer.Capture(this);
@@ -133,7 +140,7 @@ public sealed class VelocityLane : ThemedControl
         e.Pointer.Capture(null);
         InvalidateVisual();
 
-        if (held.Count > 0) Levelled?.Invoke(held, _volume);
+        if (held.Count > 0) Levelled?.Invoke(held, _volume - _was);
     }
 
     /// <inheritdoc/>
@@ -163,7 +170,7 @@ public sealed class VelocityLane : ThemedControl
             if (x < -Head || x > Bounds.Width + Head) continue;
 
             var ink = Selected?.Contains(note) == true ? palette.TextBrush : new SolidColorBrush(colour);
-            double y = Down(_held.Contains(note) ? _volume : Loud(note));
+            double y = Down(_held.Contains(note) ? Held(note) : Loud(note));
 
             context.DrawLine(new Pen(ink, 2), new Point(x, y), new Point(x, Bounds.Height));
             context.DrawEllipse(ink, null, new Point(x, y), 4, 4);

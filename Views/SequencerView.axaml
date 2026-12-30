@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:JingleBox2.ViewModels"
              xmlns:views="clr-namespace:JingleBox2.Views"
+             xmlns:enums="clr-namespace:JingleBox2.ViewModels.Enums"
              xmlns:ui="clr-namespace:JingleBox2.Rack.Controls;assembly=JingleBox2.Rack.Controls"
              x:Class="JingleBox2.Views.SequencerView"
              x:DataType="vm:SequencerViewModel">
@@ -153,9 +154,18 @@
             <WrapPanel Orientation="Horizontal">
               <TextBlock Classes="cardTitle" Text="{Binding Heading}" VerticalAlignment="Center" Margin="0,0,16,0" />
 
-              <ui:PushButton CapText="Draw" CapHeight="24" IsLatching="True" Margin="0,0,16,0"
-                             IsChecked="{Binding Draws}" VerticalAlignment="Center"
-                             ToolTip.Tip="On, a press on an empty place of the roll draws a note. Off, a double click does, and a drag picks notes. Key: B" />
+              <!-- What a press does. One of the three is always lit. -->
+              <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,0,16,0" VerticalAlignment="Center">
+                <ui:PushButton CapText="Select" CapHeight="24" IsChecked="{Binding Selects, Mode=OneWay}"
+                               Command="{Binding TakeCommand}" CommandParameter="{x:Static enums:RollTool.Select}"
+                               ToolTip.Tip="Press a note to pick it and drag to move it. Drag over an empty place to pick several. Shift adds or leaves out. Key: V" />
+                <ui:PushButton CapText="Draw" CapHeight="24" IsChecked="{Binding Draws, Mode=OneWay}"
+                               Command="{Binding TakeCommand}" CommandParameter="{x:Static enums:RollTool.Draw}"
+                               ToolTip.Tip="A press on an empty place draws a note, and a drag says how long. Notes still pick and move, and Shift with a drag picks several. Key: B" />
+                <ui:PushButton CapText="Erase" CapHeight="24" IsChecked="{Binding Erases, Mode=OneWay}"
+                               Command="{Binding TakeCommand}" CommandParameter="{x:Static enums:RollTool.Erase}"
+                               ToolTip.Tip="Takes out every note you drag over. Key: E" />
+              </StackPanel>
 
               <StackPanel Orientation="Horizontal" Margin="0,0,16,0">
                 <TextBlock Classes="field" Text="Snap" Margin="0,0,6,0" />
@@ -163,6 +173,10 @@
                             FieldWidth="120" ShowPosition="False" Wraps="False" VerticalAlignment="Center"
                             ToolTip.Tip="The step a note is drawn, moved and stretched by. Blocks go by the bar, and by the beat once you zoom in." />
               </StackPanel>
+
+              <ui:PushButton CapText="Quantize" CapHeight="24" Margin="0,0,16,0" VerticalAlignment="Center"
+                             Command="{Binding QuantizeCommand}"
+                             ToolTip.Tip="Puts the picked notes on the Snap grid, or every note where none is picked. Key: Q" />
 
               <StackPanel Orientation="Horizontal" Margin="0,0,16,0">
                 <TextBlock Classes="field" Text="Velocity" Margin="0,0,6,0" />
@@ -189,10 +203,32 @@
             <ScrollViewer x:Name="RollScroll" Grid.Row="1" Grid.Column="1"
                           HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
               <Panel HorizontalAlignment="Left" VerticalAlignment="Top">
-                <views:PianoRollGrid x:Name="Roll" Bar="{Binding Bar}" Track="{Binding Track}"
+                <views:PianoRollGrid x:Name="Roll" MinWidth="{Binding #RollScroll.Viewport.Width}" Bar="{Binding Bar}" Track="{Binding Track}"
                                      Notes="{Binding Notes}" Lines="{Binding Lines}" Open="{Binding Open}"
                                      Step="{Binding Step}" UsualLength="{Binding UsualLength}"
-                                     Draws="{Binding Draws}" Selected="{Binding Selected}" />
+                                     Tool="{Binding Tool}" Selected="{Binding Selected}">
+                  <views:PianoRollGrid.ContextMenu>
+                    <ContextMenu x:DataType="vm:SequencerViewModel">
+                      <MenuItem Header="Cut" InputGesture="Ctrl+X" IsEnabled="{Binding HasSelected}" Click="OnCutNotes" />
+                      <MenuItem Header="Copy" InputGesture="Ctrl+C" IsEnabled="{Binding HasSelected}" Click="OnCopyNotes" />
+                      <MenuItem Header="Paste here" InputGesture="Ctrl+V" Click="OnPasteNotes" />
+                      <MenuItem Header="Repeat" InputGesture="Ctrl+D" IsEnabled="{Binding HasSelected}" Click="OnRepeatNotes" />
+                      <MenuItem Header="Delete" InputGesture="Delete" IsEnabled="{Binding HasSelected}" Click="OnDeleteNotes" />
+                      <Separator />
+                      <MenuItem Header="Select all" InputGesture="Ctrl+A" Click="OnAllNotes" />
+                      <Separator />
+                      <MenuItem Header="Quantize" InputGesture="Q" Command="{Binding QuantizeCommand}" />
+                      <MenuItem Header="Legato" InputGesture="L" Click="OnLegato"
+                                ToolTip.Tip="Holds each note until the next one starts." />
+                      <MenuItem Header="Split here" InputGesture="Ctrl+E" Click="OnSplitNotes" />
+                      <MenuItem Header="Join" InputGesture="Ctrl+J" IsEnabled="{Binding HasSelected}" Click="OnJoinNotes"
+                                ToolTip.Tip="Makes the picked notes on the same key into one." />
+                      <Separator />
+                      <MenuItem Header="Octave up" InputGesture="Shift+Up" IsEnabled="{Binding HasSelected}" Click="OnOctaveUp" />
+                      <MenuItem Header="Octave down" InputGesture="Shift+Down" IsEnabled="{Binding HasSelected}" Click="OnOctaveDown" />
+                    </ContextMenu>
+                  </views:PianoRollGrid.ContextMenu>
+                </views:PianoRollGrid>
                 <views:TimeMark IsMarker="True" Line="{Binding RollMarker}" LineWidth="{Binding #Roll.LineWidth}" />
                 <views:TimeMark x:Name="RollMark" Line="{Binding RollLine}" LineWidth="{Binding #Roll.LineWidth}" />
               </Panel>

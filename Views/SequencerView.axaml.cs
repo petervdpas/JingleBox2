@@ -10,6 +10,7 @@ using Avalonia.Reactive;
 using JingleBox2.Tracker;
 using JingleBox2.Tracker.Records;
 using JingleBox2.ViewModels;
+using JingleBox2.ViewModels.Enums;
 
 namespace JingleBox2.Views;
 
@@ -27,6 +28,9 @@ public partial class SequencerView : UserControl
 
     /// <summary>The keys an octave is.</summary>
     private const int Octave = 12;
+
+    /// <summary>How much louder a press of a key makes a note, a sixteenth of the range.</summary>
+    private const int LouderStep = 8;
 
     /// <summary>The page being followed, or nothing.</summary>
     private SequencerViewModel? _page;
@@ -60,14 +64,14 @@ public partial class SequencerView : UserControl
 
         Roll.Drawn += (line, length, key) => _page?.Draw(line, length, key);
         Roll.Changed += (from, to, copy) => _page?.Change(from, to, copy);
-        Roll.Removed += note => _page?.Delete(new[] { note });
+        Roll.Removed += notes => _page?.Delete(notes);
         Roll.Picked += notes => { if (_page is { } page) page.Selected = notes; };
         Roll.Placed += line => _page?.Place(_page.InSong(line));
         Roll.Struck += (key, volume) => _page?.Strike(key, volume);
         Roll.LetGo += () => _page?.LetGo();
         Roll.KeyDown += OnRollKey;
 
-        Velocity.Levelled += (notes, volume) => _page?.Level(notes, volume);
+        Velocity.Levelled += (notes, by) => _page?.Louder(notes, by);
 
         Keys.Struck += key => _page?.Strike(key);
         Keys.LetGo += () => _page?.LetGo();
@@ -221,8 +225,22 @@ public partial class SequencerView : UserControl
             (Key.V, KeyModifiers.Control) => page.PasteNotes,
             (Key.D, KeyModifiers.Control) => page.RepeatNotes,
             (Key.A, KeyModifiers.Control) => page.SelectAll,
-            (Key.B, KeyModifiers.None) => () => page.Draws = !page.Draws,
-            (Key.Escape, KeyModifiers.None) => () => page.Selected = Array.Empty<RollNote>(),
+            (Key.E, KeyModifiers.Control) => page.SplitNotes,
+            (Key.J, KeyModifiers.Control) => page.JoinNotes,
+            (Key.L, KeyModifiers.None) => page.Legato,
+            (Key.Q, KeyModifiers.None) => () => page.QuantizeCommand.Execute(null),
+            (Key.B, KeyModifiers.None) => () => page.Turn(RollTool.Draw),
+            (Key.E, KeyModifiers.None) => () => page.Turn(RollTool.Erase),
+            (Key.V, KeyModifiers.None) => () => page.Tool = RollTool.Select,
+            (Key.Escape, KeyModifiers.None) => () =>
+            {
+                page.Tool = RollTool.Select;
+                page.Selected = Array.Empty<RollNote>();
+            },
+            (Key.Left, KeyModifiers.Shift) => () => page.Lengthen(-1),
+            (Key.Right, KeyModifiers.Shift) => () => page.Lengthen(1),
+            (Key.Up, KeyModifiers.Control) => () => page.Louder(page.Selected, LouderStep),
+            (Key.Down, KeyModifiers.Control) => () => page.Louder(page.Selected, -LouderStep),
             (Key.Left, KeyModifiers.None) => () => page.Nudge(-1, 0),
             (Key.Right, KeyModifiers.None) => () => page.Nudge(1, 0),
             (Key.Up, KeyModifiers.None) => () => page.Nudge(0, 1),
@@ -311,6 +329,39 @@ public partial class SequencerView : UserControl
 
     /// <inheritdoc cref="OnRepeatBlocks"/>
     private void OnDeleteBlocks(object? sender, RoutedEventArgs e) => _page?.DeleteBlocks();
+
+    /// <summary>Cuts the picked notes.</summary>
+    private void OnCutNotes(object? sender, RoutedEventArgs e) => _page?.CutNotes();
+
+    /// <summary>Copies the picked notes.</summary>
+    private void OnCopyNotes(object? sender, RoutedEventArgs e) => _page?.CopyNotes();
+
+    /// <summary>Puts the copied notes down at the marker.</summary>
+    private void OnPasteNotes(object? sender, RoutedEventArgs e) => _page?.PasteNotes();
+
+    /// <summary>Repeats the picked notes after themselves.</summary>
+    private void OnRepeatNotes(object? sender, RoutedEventArgs e) => _page?.RepeatNotes();
+
+    /// <summary>Takes the picked notes out.</summary>
+    private void OnDeleteNotes(object? sender, RoutedEventArgs e) => _page?.Delete(_page.Selected);
+
+    /// <summary>Picks every note.</summary>
+    private void OnAllNotes(object? sender, RoutedEventArgs e) => _page?.SelectAll();
+
+    /// <summary>Holds each note until the next.</summary>
+    private void OnLegato(object? sender, RoutedEventArgs e) => _page?.Legato();
+
+    /// <summary>Cuts notes in two at the marker.</summary>
+    private void OnSplitNotes(object? sender, RoutedEventArgs e) => _page?.SplitNotes();
+
+    /// <summary>Makes notes on one key into one.</summary>
+    private void OnJoinNotes(object? sender, RoutedEventArgs e) => _page?.JoinNotes();
+
+    /// <summary>Moves the picked notes an octave up.</summary>
+    private void OnOctaveUp(object? sender, RoutedEventArgs e) => _page?.Nudge(0, Octave);
+
+    /// <summary>Moves the picked notes an octave down.</summary>
+    private void OnOctaveDown(object? sender, RoutedEventArgs e) => _page?.Nudge(0, -Octave);
 
     /// <summary>A header was pressed, which picks its track.</summary>
     private void OnTrackPicked(object? sender, EventArgs e)

@@ -48,16 +48,37 @@ goes through folds open at the bottom of the page.
 
 The picked block opens underneath, with the rest of its pattern darker.
 
-- Double click an empty place for a note, and drag on to say how long it is
-- Drag a note to move it, with `Ctrl` for a copy, and its right end for its length
-- Double click or right click a note to take it out
-- Drag over an empty place to pick several
-- The arrow keys move the picked notes, and `Shift` with up or down is an octave
-- `Ctrl+A`, `C`, `X`, `V` and `D` do for notes what they do for blocks
+Three tools above the roll say what a press does.
 
-Draw above the roll, or `B`, makes a single press on an empty place put a note down. Snap is
-the step all of it goes by. The stems at the bottom are the velocities: drag one up or
-down, and the picked ones go with it.
+- Select, `V`: press a note to pick it and drag to move it, or drag over an empty place to
+  pick several. The drag can start past the end of the pattern as well
+- Draw, `B`: the same on a note, and a press on an empty place puts one down, dragged on for
+  its length
+- Erase, `E`: takes out every note you drag over
+
+With Select or Draw in the hand:
+
+- `Shift` with a click picks one more note, or lets go of one that is picked. `Shift` with a
+  drag over an empty place picks several, also while drawing
+- `Ctrl` while you drag notes leaves a copy where they were
+- Either end of a note stretches it, and every picked note with it
+- Double click an empty place for a note, or a note to take it out
+- Right click for the menu. It also puts the marker there, which is where Paste and Split work
+
+What is picked follows the keys:
+
+- Arrow keys move it, and `Shift` with up or down is an octave
+- `Shift` with left or right makes it shorter or longer
+- `Ctrl` with up or down makes it louder or softer
+- `Ctrl+A`, `C`, `X`, `V` and `D` do for notes what they do for blocks
+- `Ctrl+E` splits at the marker, and `Ctrl+J` joins picked notes on the same key
+- `Esc` lets go of everything and takes Select
+
+Snap is the step all of it goes by. Quantize, or `Q`, puts notes on that grid, and `L` holds
+each note until the next one starts. Both take every note where none is picked.
+
+The stems at the bottom are the velocities: drag one up or down, and the picked ones go with
+it by the same amount.
 
 ## What the pattern makes of it
 

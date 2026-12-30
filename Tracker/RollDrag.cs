@@ -48,6 +48,20 @@ public sealed class RollDrag : IRollDrag
     }
 
     /// <inheritdoc/>
+    public (int Line, int Length) Trimmed(int line, int length, double by, int grid)
+    {
+        int step = Math.Max(1, grid);
+
+        if (Steps(by, step) == 0) return (line, length);
+
+        int start = (int)Math.Round((line + by) / step, MidpointRounding.AwayFromZero) * step;
+
+        start = Math.Clamp(start, 0, line + length - 1);
+
+        return (start, line + length - start);
+    }
+
+    /// <inheritdoc/>
     public IReadOnlyList<RollNote> Shifted(IReadOnlyList<RollNote> notes, int by, int keys, int lines)
     {
         if (notes.Count == 0) return notes;

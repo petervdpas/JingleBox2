@@ -82,7 +82,8 @@ dotnet publish -c Release -r linux-x64  # Publish for Linux
   several slots play into a copy before it changes one place. Automation stays where it is
 - `IPianoRoll` reads a track's cells as notes with a length and writes them back, a note's length
   being a note off in its column, and the rule it keeps is that an edit to one note leaves every
-  other note as it was. `IRollDrag` is what a drag comes to in lines. The page edits through two
+  other note as it was. `IRollDrag` is what a drag comes to in lines. `INoteEdit` is what a command on picked
+  notes comes to, and `RollTool` is what a press does. The page edits through two
   doors, `TrackerViewModel.WriteNotes` for notes and `Arrange` for blocks, one step of undo a gesture
 - The page is drawn by its own controls: `SongRuler`, `SongLanes`, `TrackHeader`, `RollRuler`,
   `PianoRollGrid`, `PianoRollKeys`, `VelocityLane` and `LevelSlider`, with `BarRules` behind them all

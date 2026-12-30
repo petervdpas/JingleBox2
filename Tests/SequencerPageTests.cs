@@ -334,4 +334,69 @@ public class SequencerPageTests
 
         Assert.False(_tracker.ShowsMachines);
     }
+
+    /// <summary>Cutting a held note in two and joining it again are a step each and end where it began.</summary>
+    [Fact]
+    public void Splitting_and_joining()
+    {
+        IShortcutContext keys = _tracker;
+
+        _page.Draw(0, 8, new Note(48));
+        _page.Mark(4);
+        _page.SplitNotes();
+        Assert.Equal(new[] { (0, 4, 48), (4, 4, 48) }, Shown());
+        Assert.Equal(2, _page.Selected.Count);
+
+        _page.JoinNotes();
+        Assert.Equal(new[] { (0, 8, 48) }, Shown());
+
+        keys.Do(ShortcutAction.Undo);
+        Assert.Equal(2, Shown().Length);
+    }
+
+    /// <summary>What was picked stays picked, the notes a command left alone included.</summary>
+    [Fact]
+    public void Quantizing_keeps_what_was_picked()
+    {
+        _page.Draw(0, 2, new Note(48));
+        _page.Draw(5, 2, new Note(50));
+        _page.SelectAll();
+        _page.Step = 4;
+
+        _page.QuantizeCommand.Execute(null);
+
+        Assert.Equal(new[] { (0, 2, 48), (4, 2, 50) }, Shown());
+        Assert.Equal(2, _page.Selected.Count);
+    }
+
+    /// <summary>Reading the song again with nothing changed does not say new notes, which would end a drag.</summary>
+    [Fact]
+    public void Reading_the_same_notes_again_says_nothing()
+    {
+        _page.Draw(0, 2, new Note(48));
+        int said = 0;
+        _page.PropertyChanged += (_, e) => said += e.PropertyName == nameof(SequencerViewModel.Notes) ? 1 : 0;
+
+        _page.Show(0, 0);
+        Assert.Equal(0, said);
+
+        _page.Draw(8, 2, new Note(50));
+        Assert.True(said > 0);
+        Assert.Equal(new[] { (0, 2, 48), (8, 2, 50) }, Shown());
+    }
+
+    /// <summary>A command that comes to nothing leaves no step of undo and says why.</summary>
+    [Fact]
+    public void A_command_with_nothing_to_do()
+    {
+        _page.Draw(0, 2, new Note(48));
+        var step = _tracker.History.NextUndo;
+
+        _page.JoinNotes();
+        _page.SplitNotes();
+        _page.Louder(_page.Selected, 0);
+
+        Assert.Equal(step, _tracker.History.NextUndo);
+        Assert.Contains("marker", _tracker.Status);
+    }
 }
