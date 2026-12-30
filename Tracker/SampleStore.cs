@@ -32,6 +32,12 @@ public sealed class SampleStore : ISampleStore
     /// </summary>
     private readonly HashSet<string> _failed = new(StringComparer.Ordinal);
 
+    /// <summary>What an audio block has asked for already, so it is read once.</summary>
+    private readonly HashSet<string> _fetched = new(StringComparer.Ordinal);
+
+    /// <summary>The longest recording an audio block plays: half an hour, some three hundred megabytes in stereo.</summary>
+    public const int MaxAudioSeconds = 1800;
+
     /// <summary>One lock over both, since a path moves between them.</summary>
     private readonly object _lock = new();
 
@@ -42,9 +48,46 @@ public sealed class SampleStore : ISampleStore
     }
 
     /// <inheritdoc/>
-    public void Preload(IEnumerable<TrackerInstrument> instruments)
+    public void Preload(IEnumerable<TrackerInstrument> instruments, IEnumerable<string>? audio = null)
     {
         foreach (string path in Named(instruments)) Load(path);
+        foreach (string path in audio ?? Array.Empty<string>()) LoadAudio(path);
+    }
+
+    /// <inheritdoc/>
+    public SampleData? Ready(string filePath)
+    {
+        lock (_lock)
+        {
+            if (_samples.TryGetValue(filePath, out var held)) return held;
+            if (!_fetched.Add(filePath)) return null;
+        }
+
+        System.Threading.Tasks.Task.Run(() => LoadAudio(filePath));
+
+        return null;
+    }
+
+    /// <summary>
+    /// Reads what an audio block plays, one an instrument was refused for its length included.
+    /// </summary>
+    private void LoadAudio(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath)) return;
+
+        lock (_lock)
+        {
+            _fetched.Add(filePath);
+            if (_samples.ContainsKey(filePath)) return;
+        }
+
+        var data = Read(filePath, MaxAudioSeconds);
+
+        lock (_lock)
+        {
+            if (data is null) _failed.Add(filePath);
+            else _samples[filePath] = data;
+        }
     }
 
     /// <summary>Every recording these instruments name, whichever machine each one is on.</summary>
@@ -70,10 +113,10 @@ public sealed class SampleStore : ISampleStore
     }
 
     /// <inheritdoc/>
-    public void KeepOnly(IEnumerable<TrackerInstrument> instruments)
+    public void KeepOnly(IEnumerable<TrackerInstrument> instruments, IEnumerable<string>? audio = null)
     {
         var wanted = new HashSet<string>(
-            Named(instruments).Where(path => !string.IsNullOrWhiteSpace(path)), StringComparer.Ordinal);
+            Named(instruments).Concat(audio ?? Array.Empty<string>()).Where(path => !string.IsNullOrWhiteSpace(path)), StringComparer.Ordinal);
 
         lock (_lock)
         {
@@ -81,6 +124,7 @@ public sealed class SampleStore : ISampleStore
                 _samples.Remove(path);
 
             _failed.Clear();
+            _fetched.Clear();
         }
     }
 
@@ -125,6 +169,7 @@ public sealed class SampleStore : ISampleStore
         {
             _samples.Remove(filePath);
             _failed.Remove(filePath);
+            _fetched.Remove(filePath);
         }
     }
 
@@ -135,6 +180,7 @@ public sealed class SampleStore : ISampleStore
         {
             _samples.Clear();
             _failed.Clear();
+            _fetched.Clear();
         }
     }
 
@@ -147,7 +193,7 @@ public sealed class SampleStore : ISampleStore
     /// will not sound. The length is checked off the header before the audio is read, so a file
     /// too long to use is never held in memory even briefly.
     /// </remarks>
-    private SampleData? Read(string filePath)
+    private SampleData? Read(string filePath, int longest = MaxSeconds)
     {
         try
         {
@@ -155,7 +201,7 @@ public sealed class SampleStore : ISampleStore
 
             var info = _wav.ReadInfo(filePath);
             if (info.SampleRate <= 0 || info.FrameCount <= 0) return null;
-            if (info.FrameCount / (double)info.SampleRate > MaxSeconds) return null;
+            if (info.FrameCount / (double)info.SampleRate > longest) return null;
 
             var (samples, read) = _wav.Read(filePath);
             return new SampleData(samples, read.Channels, read.SampleRate);

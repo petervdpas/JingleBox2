@@ -554,6 +554,45 @@ public sealed class Song
         }
     }
 
+    /// <summary>Whether a track is an audio track, which holds recordings and no notes.</summary>
+    /// <param name="track">The track, or one there is not, which is none.</param>
+    public bool IsAudio(int track) => track >= 0 && track < TrackCount && track < Mix.Count && Mix[track].IsAudio;
+
+    /// <summary>Adds an audio track at the end, where there is room for one.</summary>
+    /// <returns>Its number, or -1 where the song is as wide as it can be.</returns>
+    public int AddAudioTrack()
+    {
+        if (TrackCount >= MaxTrackCount) return -1;
+
+        SetTrackCount(TrackCount + 1);
+        Mix[TrackCount - 1].IsAudio = true;
+
+        return TrackCount - 1;
+    }
+
+    /// <summary>Every recording the audio blocks play, once each.</summary>
+    public IReadOnlyList<string> AudioFiles() => Patterns.SelectMany(pattern => pattern.Blocks)
+        .Where(block => block.Audio is not null).Select(block => block.Audio!.File).Distinct().ToList();
+
+    /// <summary>Points the audio blocks that play one recording at another.</summary>
+    /// <param name="same">Whether a path is the recording meant.</param>
+    /// <param name="to">The recording they are to play.</param>
+    /// <returns>Whether any did.</returns>
+    public bool RepointAudio(Func<string, bool> same, string to)
+    {
+        bool moved = false;
+
+        foreach (var pattern in Patterns)
+            foreach (var block in pattern.Blocks)
+                if (block.Audio is { } audio && same(audio.File))
+                {
+                    pattern.PutBlock(block with { Audio = audio with { File = to } });
+                    moved = true;
+                }
+
+        return moved;
+    }
+
     /// <summary>The tempo and the resolution as one thing, for anything working out lengths.</summary>
     /// <remarks>
     /// Not written to the file, since both halves of it already are and a third copy would be a

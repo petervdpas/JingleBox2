@@ -374,13 +374,28 @@ public sealed class SongStore : ISongStore
 
             foreach (var instrument in document.Instruments) Portable.UnpackInto(instrument);
 
-            return (Path.GetFileNameWithoutExtension(path), document.Instruments);
+            return (Path.GetFileNameWithoutExtension(path), document.Instruments.Concat(OnAudioTracks(document)).ToList());
         }
         catch (Exception)
         {
             return ("", Array.Empty<TrackerInstrument>());
         }
     }
+
+    /// <summary>
+    /// What a song's audio blocks play, as an instrument apiece named after its track, so a
+    /// question about who plays a recording has one kind of answer.
+    /// </summary>
+    private static IEnumerable<TrackerInstrument> OnAudioTracks(SongDocument document) => document.Patterns
+        .SelectMany(pattern => pattern.Audio ?? new List<AudioDocument>())
+        .Where(entry => entry.Plays is not null)
+        .Select(entry => (entry.Track, File: Portable.Unpack(entry.Plays!.File))).Distinct()
+        .Select(one => new TrackerInstrument
+        {
+            Kind = TrackerInstrumentKind.Sample,
+            Name = "TR-" + (one.Track + 1).ToString("00", System.Globalization.CultureInfo.InvariantCulture),
+            FilePath = one.File
+        });
 
     /// <summary>Rewrites one song's song.json if it plays that recording. True when it did.</summary>
     /// <remarks>
@@ -406,6 +421,13 @@ public sealed class SongStore : ISongStore
             if (Usage.Repoint(instrument, from, to)) moved = true;
             Portable.PackInto(instrument);
         }
+
+        foreach (var entry in document.Patterns.SelectMany(pattern => pattern.Audio ?? new List<AudioDocument>()))
+            if (entry.Plays is { } plays && _paths.Same(_paths.Full(Portable.Unpack(plays.File)), _paths.Full(from)))
+            {
+                entry.Plays = plays with { File = Portable.Pack(to) };
+                moved = true;
+            }
 
         if (!moved) return false;
 
@@ -1003,6 +1025,22 @@ public sealed class SongStore : ISongStore
         }
     }
 
+    /// <summary>One audio block of a pattern as the file holds it.</summary>
+    internal sealed class AudioDocument
+    {
+        /// <summary>The track, counted from nought.</summary>
+        public int Track { get; set; }
+
+        /// <summary>The line it starts on.</summary>
+        public int Line { get; set; }
+
+        /// <summary>How many lines it is.</summary>
+        public int Length { get; set; }
+
+        /// <summary>What it plays, its recording written so it is found on another computer.</summary>
+        public AudioClip? Plays { get; set; }
+    }
+
     /// <summary>
     /// One pattern as the file holds it: its shape, the cells that hold something, and its lanes.
     /// </summary>
@@ -1046,6 +1084,14 @@ public sealed class SongStore : ISongStore
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public List<string>? Blocks { get; set; }
 
+        /// <summary>
+        /// One entry per block on an audio track, or nothing for a pattern without any. A list of
+        /// its own, so a copy of the application from before there was audio opens the song and
+        /// leaves out what it cannot play.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public List<AudioDocument>? Audio { get; set; }
+
         /// <summary>The document for a pattern, skipping every cell that holds nothing.</summary>
         public static PatternDocument From(Pattern pattern)
         {
@@ -1070,8 +1116,18 @@ public sealed class SongStore : ISongStore
             foreach (var lane in pattern.Lanes)
                 document.Lanes.Add(LaneDocument.From(lane));
 
-            if (pattern.Blocks.Count > 0)
-                document.Blocks = pattern.Blocks.Select(one => $"{one.Track}:{one.Line}:{one.Length}").ToList();
+            var notes = pattern.Blocks.Where(one => one.Audio is null).ToList();
+            var audio = pattern.Blocks.Where(one => one.Audio is not null).ToList();
+
+            if (notes.Count > 0) document.Blocks = notes.Select(one => $"{one.Track}:{one.Line}:{one.Length}").ToList();
+            if (audio.Count > 0)
+                document.Audio = audio.Select(one => new AudioDocument
+                {
+                    Track = one.Track,
+                    Line = one.Line,
+                    Length = one.Length,
+                    Plays = one.Audio! with { File = Portable.Pack(one.Audio.File) }
+                }).ToList();
 
             return document;
         }
@@ -1106,6 +1162,11 @@ public sealed class SongStore : ISongStore
                     && int.TryParse(parts[2], out int length) && length > 0)
                     pattern.PutBlock(new TrackBlock(on, from, Math.Min(length, pattern.Lines - from)));
             }
+
+            foreach (var entry in Audio ?? new List<AudioDocument>())
+                if (entry is { Plays: { File.Length: > 0 } plays, Length: > 0, Line: >= 0 } && entry.Line < pattern.Lines)
+                    pattern.PutBlock(new TrackBlock(entry.Track, entry.Line, Math.Min(entry.Length, pattern.Lines - entry.Line),
+                        (plays with { File = Portable.Unpack(plays.File) }).Clamped()));
 
             foreach (var entry in Cells)
             {

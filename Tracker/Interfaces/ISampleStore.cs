@@ -36,7 +36,19 @@ public interface ISampleStore
     /// of each is what would stutter if they were left to be read as they were played. Whichever
     /// machine an instrument is on, everything it names is read.
     /// </remarks>
-    void Preload(IEnumerable<TrackerInstrument> instruments);
+    /// <param name="instruments">The instruments.</param>
+    /// <param name="audio">The recordings audio blocks play, which may be longer than an instrument's.</param>
+    void Preload(IEnumerable<TrackerInstrument> instruments, IEnumerable<string>? audio = null);
+
+    /// <summary>
+    /// A recording an audio block plays, or nothing while it is not in memory.
+    /// </summary>
+    /// <remarks>
+    /// For the clock thread, which may not wait on a disc: one that is not there yet is read on
+    /// another thread and is there a moment later. One that cannot be read is asked for once.
+    /// </remarks>
+    /// <param name="filePath">The recording.</param>
+    SampleData? Ready(string filePath);
 
     /// <summary>The decoded recording, or null when there is nothing usable at that path.</summary>
     /// <remarks>
@@ -65,7 +77,8 @@ public interface ISampleStore
     /// been put back since.
     /// </remarks>
     /// <param name="instruments">The instruments whose recordings stay.</param>
-    void KeepOnly(IEnumerable<TrackerInstrument> instruments);
+    /// <param name="audio">The recordings audio blocks play, which stay too.</param>
+    void KeepOnly(IEnumerable<TrackerInstrument> instruments, IEnumerable<string>? audio = null);
 
     /// <summary>Forgets everything, for a song being closed or the player being put down.</summary>
     void Clear();

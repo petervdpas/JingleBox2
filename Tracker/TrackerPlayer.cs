@@ -207,6 +207,11 @@ public sealed class TrackerPlayer : ITrackerPlayer
         _machines = machines ?? new SoundDevices.SoundMachines.SoundMachineProjects();
         _chains = new Audio.Plugins.PluginChainState(
             new SoundDevices.SoundEffects.SoundEffectEngines(effects));
+        _recordings = new AudioTracks(_samples, voice =>
+            {
+                _synth.EnsureStarted(_audio);
+                _synth.Mixer.Start(voice);
+            }, RecordingStands, () => _synth.Mixer.SampleRate);
 
         _watch = new System.Threading.Timer(_ => Muster(), null, WatchMilliseconds, WatchMilliseconds);
 
@@ -374,6 +379,9 @@ public sealed class TrackerPlayer : ITrackerPlayer
     /// </summary>
     private readonly ISlotPasses _passes = new SlotPasses();
 
+    /// <summary>What plays the audio blocks.</summary>
+    private readonly IAudioTracks _recordings;
+
     /// <summary>
     /// The pattern commands that work inside a line: which tick of it each event lands on, and
     /// what delay, cut, retrigger and arpeggio add between.
@@ -480,9 +488,11 @@ public sealed class TrackerPlayer : ITrackerPlayer
 
         Automation?.Reset();
 
-        _samples.Preload(song.Instruments);
+        var recordings = song.AudioFiles();
 
-        if (song.Instruments.Count > 0) _synth.EnsureStarted(_audio);
+        _samples.Preload(song.Instruments, recordings);
+
+        if (song.Instruments.Count > 0 || recordings.Count > 0) _synth.EnsureStarted(_audio);
 
         ApplyMix();
 
@@ -541,6 +551,7 @@ public sealed class TrackerPlayer : ITrackerPlayer
         _jump = null;
         _passes.Reset();
         _commands.Reset();
+        _recordings.Forget();
         Volatile.Write(ref _tempo, double.NaN);
 
         _cancel = new CancellationTokenSource();
@@ -700,7 +711,7 @@ public sealed class TrackerPlayer : ITrackerPlayer
             _song = song;
         }
 
-        if (another) _samples.KeepOnly(song.Instruments);
+        if (another) _samples.KeepOnly(song.Instruments, song.AudioFiles());
 
         SongClock.Tempo(song.Timing.ClampedBpm);
     }
@@ -1665,6 +1676,7 @@ public sealed class TrackerPlayer : ITrackerPlayer
             if (Interlocked.Exchange(ref _jump, null) is TrackerPosition jump) position = Held(song, jump);
 
             Automation?.Play(song, position);
+            _recordings.Line(song, position, Playing(song).SecondsPerLine, Mode == TrackerPlayMode.Song);
 
             var ticks = _commands.Ticks(sequencer.EventsFor(song, position));
             double lineBegan = ClockFollow?.IsFollowing == true ? clock.Elapsed.TotalSeconds : nextLine;
@@ -1999,6 +2011,7 @@ public sealed class TrackerPlayer : ITrackerPlayer
     private void Apply(TrackerEvent e, Song song)
     {
         if (e.Track < 0 || e.Track >= Tracks || e.Column < 0 || e.Column >= Columns) return;
+        if (song.IsAudio(e.Track)) return;
 
         switch (e.Kind)
         {
@@ -2360,6 +2373,20 @@ public sealed class TrackerPlayer : ITrackerPlayer
     /// </remarks>
     private static float Placed(float? track, double pad) =>
         (float)Math.Clamp((track ?? 0f) + pad, -1.0, 1.0);
+
+    /// <summary>
+    /// Puts an audio block's own gain through its track's strip, and writes it down where a note's
+    /// is, which on an audio track nothing else uses, so a fader or a mute reaches it as it sounds.
+    /// </summary>
+    private (float Gain, float Pan) RecordingStands(Song song, int track, float gain)
+    {
+        _noteGain[At(track, 0)] = gain;
+        _notePan[At(track, 0)] = null;
+
+        var (mixed, placed) = WithMix(song, track, gain, null);
+
+        return (mixed, placed ?? 0f);
+    }
 
     /// <summary>
     /// Puts a note's own level through the track's strip. The cell's pan effect wins when it

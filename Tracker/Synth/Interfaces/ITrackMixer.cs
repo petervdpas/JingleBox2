@@ -64,6 +64,11 @@ namespace JingleBox2.Tracker.Synth.Interfaces;
 /// </remarks>
 public interface ITrackMixer
 {
+    /// <summary>Starts a voice as it is, making no room on its track for it.</summary>
+    /// <remarks>For an audio block, which is no note and ends no note.</remarks>
+    /// <param name="voice">The voice.</param>
+    void Start(IVoice voice);
+
     /// <summary>The rate every voice, filter and envelope in the mix is worked out at.</summary>
     int SampleRate { get; }
 

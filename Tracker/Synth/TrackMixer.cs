@@ -848,6 +848,12 @@ public sealed class TrackMixer : ITrackMixer
     public int SampleRate { get; }
 
     /// <inheritdoc/>
+    public void Start(IVoice voice)
+    {
+        lock (_lock) Add(voice);
+    }
+
+    /// <inheritdoc/>
     public int VoiceCount
     {
         get { lock (_lock) return _voices.Count; }
@@ -2331,12 +2337,13 @@ public sealed class TrackMixer : ITrackMixer
     /// </summary>
     /// <remarks>
     /// Oldest first, so voice stealing takes the one that has been ringing longest rather than
-    /// the one somebody just asked for. Held under the lock by its callers.
+    /// the one somebody just asked for; one that <see cref="IVoice.Stays"/> only where there is
+    /// nothing else. Held under the lock by its callers.
     /// </remarks>
     private void Add(IVoice voice)
     {
         while (_voices.Count >= MaxVoices)
-            _voices.RemoveAt(0);
+            _voices.RemoveAt(Math.Max(0, _voices.FindIndex(one => !one.Stays)));
 
         if (Shifting(voice.Track, voice.Column) is int slot) _shift[slot] = 0f;
 

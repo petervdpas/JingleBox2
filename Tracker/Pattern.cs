@@ -305,7 +305,7 @@ public sealed class Pattern
     {
         Array.Fill(_cells, TrackerCell.Empty);
         _lanes.Clear();
-        _blocks.Clear();
+        _blocks = Array.Empty<TrackBlock>();
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -321,16 +321,24 @@ public sealed class Pattern
             for (int column = 0; column < ColumnsOn(track); column++)
                 this[line, track, column] = TrackerCell.Empty;
 
-        if (_lanes.RemoveAll(one => one.Track == track) + _blocks.RemoveAll(one => one.Track == track) > 0)
+        int blocks = _blocks.Length;
+
+        _blocks = _blocks.Where(one => one.Track != track).ToArray();
+
+        if (_lanes.RemoveAll(one => one.Track == track) > 0 || _blocks.Length < blocks)
             Changed?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>The blocks somebody made on the sequencer, by track and then by line.</summary>
     /// <remarks>
-    /// How the notes are handled and nothing about how they sound. A note with no block round it
-    /// plays like any other, and is given one where blocks are drawn.
+    /// For notes it is how they are handled and nothing about how they sound: a note with no block
+    /// round it plays like any other, and is given one where blocks are drawn. On an audio track
+    /// the block is what is played.
+    ///
+    /// One array swapped whole and never written into, since the clock thread reads it for the
+    /// audio while a hand on the page changes it.
     /// </remarks>
-    private readonly List<TrackBlock> _blocks = new();
+    private volatile TrackBlock[] _blocks = Array.Empty<TrackBlock>();
 
     /// <inheritdoc cref="_blocks"/>
     public IReadOnlyList<TrackBlock> Blocks => _blocks;
@@ -338,6 +346,17 @@ public sealed class Pattern
     /// <summary>The blocks made on one track, by line.</summary>
     /// <param name="track">The track.</param>
     public IEnumerable<TrackBlock> BlocksOn(int track) => _blocks.Where(one => one.Track == track);
+
+    /// <summary>The audio block a line of a track is in, or nothing. Asked by the clock thread.</summary>
+    /// <param name="track">The track.</param>
+    /// <param name="line">The line.</param>
+    public TrackBlock? AudioAt(int track, int line)
+    {
+        foreach (var block in _blocks)
+            if (block.Audio is not null && block.Track == track && line >= block.Line && line < block.End) return block;
+
+        return null;
+    }
 
     /// <summary>Makes a stretch a block, taking it off whatever block had it.</summary>
     /// <param name="block">The block, held inside the pattern.</param>
@@ -348,9 +367,8 @@ public sealed class Pattern
 
         if (block.Track < 0 || block.Track >= TrackCount) return;
 
-        Cut(block.Track, line, end);
-        _blocks.Add(new TrackBlock(block.Track, line, end - line));
-        _blocks.Sort((a, b) => a.Track != b.Track ? a.Track.CompareTo(b.Track) : a.Line.CompareTo(b.Line));
+        _blocks = Without(block.Track, line, end).Append(block with { Line = line, Length = end - line })
+            .OrderBy(one => one.Track).ThenBy(one => one.Line).ToArray();
 
         Changed?.Invoke(this, EventArgs.Empty);
     }
@@ -361,37 +379,35 @@ public sealed class Pattern
     /// <param name="end">The first line after.</param>
     public void CutBlocks(int track, int line, int end)
     {
-        if (Cut(track, line, end)) Changed?.Invoke(this, EventArgs.Empty);
+        if (!_blocks.Any(one => one.Track == track && one.Line < end && one.End > line)) return;
+
+        _blocks = Without(track, line, end).OrderBy(one => one.Track).ThenBy(one => one.Line).ToArray();
+
+        Changed?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>The cut itself, which leaves what sticks out on either side as blocks of their own.</summary>
-    /// <returns>Whether a block was there.</returns>
-    private bool Cut(int track, int line, int end)
+    /// <summary>The blocks with a stretch taken out, what sticks out on either side being blocks of their own.</summary>
+    private IEnumerable<TrackBlock> Without(int track, int line, int end)
     {
-        var hit = _blocks.Where(one => one.Track == track && one.Line < end && one.End > line).ToList();
-
-        foreach (var block in hit)
+        foreach (var block in _blocks)
         {
-            _blocks.Remove(block);
+            if (block.Track != track || block.Line >= end || block.End <= line)
+            {
+                yield return block;
+                continue;
+            }
 
-            if (block.Line < line) _blocks.Add(block with { Length = line - block.Line });
-            if (block.End > end) _blocks.Add(new TrackBlock(track, end, block.End - end));
+            if (block.Line < line) yield return block with { Length = line - block.Line };
+            if (block.End > end)
+                yield return new TrackBlock(track, end, block.End - end,
+                    block.Audio is { } audio ? audio with { Lead = audio.Lead + end - block.Line } : null);
         }
-
-        return hit.Count > 0;
     }
 
     /// <summary>Drops the blocks a change of shape left outside the pattern, and shortens the ones it cut.</summary>
-    private void FitBlocks()
-    {
-        for (int at = _blocks.Count - 1; at >= 0; at--)
-        {
-            var block = _blocks[at];
-
-            if (block.Track >= TrackCount || block.Line >= Lines) _blocks.RemoveAt(at);
-            else if (block.End > Lines) _blocks[at] = block with { Length = Lines - block.Line };
-        }
-    }
+    private void FitBlocks() =>
+        _blocks = _blocks.Where(block => block.Track < TrackCount && block.Line < Lines)
+            .Select(block => block.End > Lines ? block with { Length = Lines - block.Line } : block).ToArray();
 
     /// <summary>The lane about that parameter on that track, if there is one.</summary>
     public AutomationLane? LaneFor(ControlMapping mapping, int track) =>
@@ -494,8 +510,7 @@ public sealed class Pattern
             else if (step < 0 && lane.Track >= to && lane.Track < from) lane.Track++;
         }
 
-        for (int at = 0; at < _blocks.Count; at++)
-            _blocks[at] = _blocks[at] with { Track = Song.WhereTrackWent(_blocks[at].Track, from, to) };
+        _blocks = _blocks.Select(one => one with { Track = Song.WhereTrackWent(one.Track, from, to) }).ToArray();
 
         Changed?.Invoke(this, EventArgs.Empty);
     }
@@ -528,7 +543,7 @@ public sealed class Pattern
 
         copy._layout = new Layout(cells, columns, Starts(columns));
         copy._lanes.AddRange(_lanes.Select(one => one.Clone()));
-        copy._blocks.AddRange(_blocks);
+        copy._blocks = _blocks;
         return copy;
     }
 
@@ -630,11 +645,7 @@ public sealed class Pattern
         Lines = newLines;
         TrackCount = newTracks;
 
-        if (blocks is not null)
-        {
-            _blocks.Clear();
-            _blocks.AddRange(blocks);
-        }
+        if (blocks is not null) _blocks = blocks.ToArray();
 
         FitBlocks();
 

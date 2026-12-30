@@ -50,6 +50,9 @@ public sealed class BlockEdit : IBlockEdit
     /// </remarks>
     public BlockClip Take(Song song, SongBlock block)
     {
+        if (song.IsAudio(block.Track))
+            return new BlockClip(block, Array.Empty<TrackerCell[]>(), TrackerCell.NoInstrument, Playing(song, block.Track, block.Start));
+
         var columns = new List<TrackerCell[]>();
         var pieces = Pieces(song, block);
 
@@ -80,6 +83,12 @@ public sealed class BlockEdit : IBlockEdit
     /// <inheritdoc/>
     public void Remove(Song song, SongBlock block)
     {
+        if (song.IsAudio(block.Track))
+        {
+            RemoveAudio(song, block);
+            return;
+        }
+
         foreach (var piece in Pieces(song, block))
         {
             var pattern = Alone(song, piece.Slot)!;
@@ -137,9 +146,15 @@ public sealed class BlockEdit : IBlockEdit
     /// <inheritdoc/>
     public void Put(Song song, BlockClip clip, int track, int start)
     {
-        if (track < 0 || track >= song.TrackCount || start < 0) return;
+        if (track < 0 || track >= song.TrackCount || start < 0 || song.IsAudio(track) != clip.Audio is not null) return;
 
         var block = new SongBlock(track, start, clip.Block.Length);
+
+        if (clip.Audio is { } audio)
+        {
+            Lay(song, block, audio);
+            return;
+        }
 
         Grow(song, block.End);
         Remove(song, block);
@@ -228,6 +243,8 @@ public sealed class BlockEdit : IBlockEdit
         lines = Math.Max(lines, -blocks.Min(block => block.Start));
         tracks = Math.Clamp(tracks, -blocks.Min(block => block.Track), song.TrackCount - 1 - blocks.Max(block => block.Track));
 
+        if (blocks.Any(block => song.IsAudio(block.Track) != song.IsAudio(block.Track + tracks))) tracks = 0;
+
         var clips = blocks.Select(block => Take(song, block)).ToList();
 
         if (!copy)
@@ -250,6 +267,7 @@ public sealed class BlockEdit : IBlockEdit
     public void Make(Song song, SongBlock block)
     {
         if (block.Track < 0 || block.Track >= song.TrackCount || block.Start < 0 || block.Length < 1) return;
+        if (song.IsAudio(block.Track)) return;
 
         Grow(song, block.End);
         Store(song, block);
@@ -259,6 +277,16 @@ public sealed class BlockEdit : IBlockEdit
     public SongBlock Resize(Song song, SongBlock block, int length)
     {
         var now = block with { Length = Math.Max(1, length) };
+
+        if (song.IsAudio(block.Track))
+        {
+            if (Playing(song, block.Track, block.Start) is not { } clip) return block;
+
+            RemoveAudio(song, block);
+            Lay(song, now, clip);
+
+            return now;
+        }
 
         Grow(song, now.End);
 
@@ -280,10 +308,105 @@ public sealed class BlockEdit : IBlockEdit
     {
         if (line <= block.Start || line >= block.End) return false;
 
+        if (song.IsAudio(block.Track))
+        {
+            if (Playing(song, block.Track, block.Start) is not { } clip) return false;
+
+            double seconds = song.Timing.SecondsPerLine;
+
+            Lay(song, block with { Length = line - block.Start }, clip with { FadeOut = 0 });
+            Lay(song, block with { Start = line, Length = block.End - line }, clip.From(line - block.Start, seconds));
+
+            return true;
+        }
+
         Store(song, block with { Length = line - block.Start });
         Store(song, block with { Start = line, Length = block.End - line });
 
         return true;
+    }
+
+    /// <inheritdoc/>
+    public IReadOnlyList<AudioBlock> Audio(Song song, int track)
+    {
+        var found = new List<AudioBlock>();
+        AudioClip? last = null;
+        int lastLength = 0, start = 0;
+
+        for (int slot = 0; slot < song.Order.Count; slot++)
+        {
+            if (song.PatternAt(slot) is not { } pattern) continue;
+
+            foreach (var block in pattern.BlocksOn(track))
+            {
+                if (block.Audio is not { } clip) continue;
+
+                bool goesOn = last is not null && found[^1].Block.End == start + block.Line && clip.Continues(last, lastLength);
+
+                if (goesOn) found[^1] = found[^1] with { Block = found[^1].Block with { Length = found[^1].Block.Length + block.Length } };
+                else found.Add(new AudioBlock(new SongBlock(track, start + block.Line, block.Length), clip));
+
+                (last, lastLength) = (clip, block.Length);
+            }
+
+            start += pattern.Lines;
+        }
+
+        return found;
+    }
+
+    /// <summary>What an audio track plays from a line of the song on, as a block that starts there; nothing where it is empty.</summary>
+    private AudioClip? Playing(Song song, int track, int line) =>
+        Audio(song, track).FirstOrDefault(one => line >= one.Block.Start && line < one.Block.End) is { } there
+            ? there.Clip.From(line - there.Block.Start, song.Timing.SecondsPerLine)
+            : null;
+
+    /// <summary>Takes a stretch out of an audio track; what a block had after it goes on as a block of its own.</summary>
+    private void RemoveAudio(Song song, SongBlock block)
+    {
+        var over = Audio(song, block.Track).FirstOrDefault(one => one.Block.Start < block.End && one.Block.End > block.End);
+        var after = over is null ? null : Playing(song, block.Track, block.End);
+
+        foreach (var piece in Pieces(song, block))
+            if (song.PatternAt(piece.Slot)!.BlocksOn(block.Track).Any(one => one.Line < piece.Line + piece.Length && one.End > piece.Line))
+                Alone(song, piece.Slot)!.CutBlocks(block.Track, piece.Line, piece.Line + piece.Length);
+
+        if (after is not null) Write(song, new SongBlock(block.Track, block.End, over!.Block.End - block.End), after);
+    }
+
+    /// <inheritdoc/>
+    public void Lay(Song song, SongBlock block, AudioClip clip)
+    {
+        if (!song.IsAudio(block.Track) || block.Start < 0 || block.Length < 1) return;
+
+        Grow(song, block.End);
+        RemoveAudio(song, block);
+        Write(song, block, clip.Clamped());
+    }
+
+    /// <summary>Writes an audio block into each pattern it lies in.</summary>
+    private static void Write(Song song, SongBlock block, AudioClip clip)
+    {
+        foreach (var piece in Pieces(song, block))
+            Alone(song, piece.Slot)!.PutBlock(new TrackBlock(block.Track, piece.Line, piece.Length, clip with { Lead = clip.Lead + piece.At }));
+    }
+
+    /// <inheritdoc/>
+    public SongBlock Trim(Song song, SongBlock block, int start)
+    {
+        if (Playing(song, block.Track, block.Start) is not { } clip) return block;
+
+        double line = song.Timing.SecondsPerLine * clip.Speed;
+        int back = (int)Math.Floor(clip.Skip / line + 1e-6);
+        int from = Math.Clamp(start, Math.Max(0, block.Start - back), block.End - 1);
+        var now = block with { Start = from, Length = block.End - from };
+
+        if (from == block.Start) return block;
+
+        RemoveAudio(song, block);
+        Lay(song, now, clip with { Skip = Math.Max(0, clip.Skip + (from - block.Start) * line) });
+
+        return now;
     }
 
     /// <summary>Writes down that a stretch is a block, in each pattern it lies in.</summary>

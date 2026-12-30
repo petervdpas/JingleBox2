@@ -17,6 +17,11 @@ name: winget
 # it: that would be a second pull request for a package they are still looking at. The run says
 # which one is open and ends well. Close that one and run this by hand to send a newer version.
 #
+# The fork is not brought up to date first, and does not have to be: the submission only adds a
+# folder of its own, which merges whatever the fork's master is behind by. Bringing it up to date
+# needs a token with the workflow scope as soon as winget-pkgs has changed one of its own workflows,
+# and GitHub refuses it with a 422 without that.
+#
 # Triggered by the release workflow finishing rather than by the release being published: a
 # release made with the workflow's own token does not start other workflows.
 #
@@ -100,7 +105,6 @@ jobs:
           FORK="$OWNER/winget-pkgs"
           BRANCH="PetervdPas.JingleBox2-$VERSION"
           TARGET="manifests/p/PetervdPas/JingleBox2/$VERSION"
-          gh api -X POST "repos/$FORK/merge-upstream" -f branch=master > /dev/null
           BASE="$(gh api "repos/$FORK/git/ref/heads/master" --jq .object.sha)"
           gh api -X DELETE "repos/$FORK/git/refs/heads/$BRANCH" > /dev/null 2>&1 || true
           gh api -X POST "repos/$FORK/git/refs" -f ref="refs/heads/$BRANCH" -f sha="$BASE" > /dev/null

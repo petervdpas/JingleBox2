@@ -23,6 +23,10 @@ namespace JingleBox2.Tracker.Interfaces;
 /// Nothing outside the block changes. A note before it that was ended inside it is still ended
 /// there, and one after it that leaned on it for its instrument or volume has them written out.
 /// Automation is not part of a block and stays where it is.
+///
+/// **On an audio track a block plays a recording and holds no notes.** The same edits work on it, and
+/// what is left of a recording that is cut goes on from where it was in it. A block stays with
+/// its own kind of track: one of notes is never put on an audio track, nor the other way round.
 /// </remarks>
 public interface IBlockEdit
 {
@@ -61,7 +65,8 @@ public interface IBlockEdit
     /// </summary>
     /// <remarks>
     /// Everything is lifted before anything is put down, so they do not run each other over. They
-    /// stop together at the start of the song and at the first and last track.
+    /// stop together at the start of the song and at the first and last track. Where a track they
+    /// would go to is not their kind, they stay on their own.
     /// </remarks>
     /// <param name="song">The song.</param>
     /// <param name="blocks">The blocks.</param>
@@ -89,6 +94,27 @@ public interface IBlockEdit
     /// <param name="line">The first line of the second half.</param>
     /// <returns>Whether that line was inside it.</returns>
     bool Split(Song song, SongBlock block, int line);
+
+    /// <summary>Every audio block on a track, whole however many patterns it lies in.</summary>
+    /// <param name="song">The song.</param>
+    /// <param name="track">The track.</param>
+    IReadOnlyList<AudioBlock> Audio(Song song, int track);
+
+    /// <summary>Puts a recording down over whatever that audio track had there.</summary>
+    /// <param name="song">The song.</param>
+    /// <param name="block">Where. Past the end of the song the order is given empty patterns up to it.</param>
+    /// <param name="clip">What it plays.</param>
+    void Lay(Song song, SongBlock block, AudioClip clip);
+
+    /// <summary>
+    /// Moves where an audio block starts, the rest of it staying where it is and sounding as it did.
+    /// </summary>
+    /// <remarks>It goes back no further than the beginning of the recording.</remarks>
+    /// <param name="song">The song.</param>
+    /// <param name="block">The block.</param>
+    /// <param name="start">The line of the song it is to start on.</param>
+    /// <returns>The block as it is now.</returns>
+    SongBlock Trim(Song song, SongBlock block, int start);
 
     /// <summary>Whether a note held to the end of a slot is ended by the first line of what follows.</summary>
     /// <param name="song">The song.</param>

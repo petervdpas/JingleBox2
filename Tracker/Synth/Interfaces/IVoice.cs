@@ -110,6 +110,13 @@ public interface IVoice
     /// </remarks>
     bool OneShot => false;
 
+    /// <summary>Whether it is left alone when the mix is full and room is made for a new note.</summary>
+    /// <remarks>
+    /// The oldest voice is taken, since it is usually the one nearest its end. Something that is
+    /// old because it is long is not that.
+    /// </remarks>
+    bool Stays => false;
+
     /// <summary>Releases on its own after this long, for auditioning with no key to let go of.</summary>
     void HoldFor(double seconds);
 

@@ -87,6 +87,14 @@ public sealed class TrackMix
     /// </remarks>
     public Records.TrackMidiRoute MidiOut { get; set; } = new();
 
+    /// <summary>Whether this is an audio track, which holds recordings as blocks and no notes.</summary>
+    /// <remarks>
+    /// Settled when the track is made and never changed. A track is one or the other: notes and
+    /// audio never share one.
+    /// </remarks>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsAudio { get; set; }
+
     /// <summary>
     /// A strip of its own with the same settings, chain included.
     /// </summary>
@@ -105,7 +113,8 @@ public sealed class TrackMix
         DuckReleaseMs = DuckReleaseMs,
         Plugins = Plugins?.Clone(),
         MidiIn = MidiIn,
-        MidiOut = MidiOut
+        MidiOut = MidiOut,
+        IsAudio = IsAudio
     };
 
     /// <summary>

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Text.Json;
 using JingleBox2.Files;
 using JingleBox2.Files.Interfaces;
@@ -85,19 +86,18 @@ public sealed class SongSamples : ISongSamples
 
         var seen = new HashSet<string>(_paths.Comparer);
 
-        foreach (var instrument in song.Instruments)
-            foreach (string path in _usage.Files(instrument))
-            {
-                if (string.IsNullOrWhiteSpace(path)) continue;
+        foreach (string path in song.Instruments.SelectMany(_usage.Files).Concat(song.AudioFiles()))
+        {
+            if (string.IsNullOrWhiteSpace(path)) continue;
 
-                string full = _paths.Full(path);
+            string full = _paths.Full(path);
 
-                if (!seen.Add(full)) continue;
-                if (Registry.Ships(full)) continue;
-                if (!File.Exists(full)) continue;
+            if (!seen.Add(full)) continue;
+            if (Registry.Ships(full)) continue;
+            if (!File.Exists(full)) continue;
 
-                files.Add(full);
-            }
+            files.Add(full);
+        }
 
         return files;
     }
@@ -180,6 +180,8 @@ public sealed class SongSamples : ISongSamples
 
                 foreach (var instrument in song.Instruments)
                     _usage.Repoint(instrument, was, now);
+
+                song.RepointAudio(path => _paths.Same(_paths.Full(path), _paths.Full(was)), now);
 
                 if (fresh) landed.Add(now);
             }
