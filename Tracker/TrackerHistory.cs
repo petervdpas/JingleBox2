@@ -350,6 +350,9 @@ public sealed class TrackerHistory : ITrackerHistory
     public Pattern? RedoIsAbout => _undone.Count > 0 && _undone[^1] is PatternStep one ? one.Pattern : null;
 
     /// <inheritdoc/>
+    public void Settle() => _gathering = "";
+
+    /// <inheritdoc/>
     public void Forget()
     {
         if (_done.Count == 0 && _undone.Count == 0) return;

@@ -2246,6 +2246,14 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
 
             Song.Normalize();
             ForgetLiveLines();
+
+            if (StartsAt?.Invoke() is { } at)
+            {
+                _player.Play(Song, at, TrackerPlayMode.Song);
+                Status = "Playing song";
+                return;
+            }
+
             _player.Play(Song, new TrackerPosition(OrderIndex, 0), PlayMode);
             Status = PlayMode == TrackerPlayMode.Pattern ? "Playing pattern" : "Playing song";
         }
@@ -3400,6 +3408,15 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
             : which);
 
     /// <summary>
+    /// Puts the pattern in front on this page, the rack included.
+    /// </summary>
+    /// <remarks>
+    /// Said by the sequencer's page as it comes up. A keyboard plays whichever of the two this
+    /// page has in front, so a rack left open here would take the keys away from the song.
+    /// </remarks>
+    public void ShowPattern() => Page = PatternPage;
+
+    /// <summary>
     /// Forgets a decoded recording, for a file that has been edited under us.
     /// </summary>
     /// <remarks>
@@ -3807,6 +3824,98 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
         OnPropertyChanged(nameof(CanAddColumn));
         OnPropertyChanged(nameof(CanRemoveColumn));
         OnPropertyChanged(nameof(Widths));
+    }
+
+    /// <summary>
+    /// Changes the notes of a pattern on the cursor's track, as one step of undo.
+    /// </summary>
+    /// <remarks>
+    /// The way in for the sequencer's page, which edits a pattern as notes with lengths and need not
+    /// be on the one the transport is passing. The track is widened first, for the reason
+    /// <see cref="MakeRoom"/> gives: the step holds the pattern at the width it now has, so undo
+    /// takes the notes back and leaves the song and its patterns agreeing on the width.
+    /// </remarks>
+    /// <param name="pattern">The pattern.</param>
+    /// <param name="what">What the edit is, as the undo step is called.</param>
+    /// <param name="columns">How many note columns the track has to have for it.</param>
+    /// <param name="edit">The edit itself.</param>
+    /// <param name="gathered">Whether it belongs to the step before it, as one turn of a wheel does.</param>
+    public void WriteNotes(Pattern pattern, string what, int columns, Action edit, bool gathered = false)
+    {
+        MakeRoom(Cursor.Track, columns - 1);
+
+        if (!gathered) History.Taking(pattern, what);
+
+        edit();
+        MarkDirty(what);
+    }
+
+    /// <summary>
+    /// Changes the arrangement: which blocks stand where, how long the song is, what loops.
+    /// </summary>
+    /// <remarks>
+    /// One step of undo holding the whole song, since moving a block writes in several patterns and
+    /// may add some. Everything that shows the song is told afterwards.
+    /// </remarks>
+    /// <param name="what">What the edit is, as the undo step is called.</param>
+    /// <param name="edit">The edit itself.</param>
+    public void Arrange(string what, Action<Song> edit)
+    {
+        History.Settle();
+        Changing(what);
+
+        edit(Song);
+
+        RefreshOrder();
+        OnPropertyChanged(nameof(ColumnsHere));
+        OnPropertyChanged(nameof(CanAddColumn));
+        OnPropertyChanged(nameof(CanRemoveColumn));
+        OnPropertyChanged(nameof(Widths));
+        OnPropertyChanged(nameof(PatternLines));
+        MarkDirty(what);
+    }
+
+    /// <summary>
+    /// Where the play button starts the song, for a page with a place of its own to start from.
+    /// </summary>
+    /// <remarks>
+    /// Nothing, and it plays from the top of the pattern in the mode the picker says. Answered, and
+    /// it plays the song from there: a page drawn along the song has the song under its button.
+    /// </remarks>
+    public Func<TrackerPosition?>? StartsAt { get; set; }
+
+    /// <summary>Takes the playing song to a place in it; nothing while it is not playing.</summary>
+    /// <param name="to">The place.</param>
+    public void PlayOnFrom(TrackerPosition to) => _player.JumpTo(to);
+
+    /// <summary>
+    /// Takes a track out of the song, with its notes, its effects and its mixer strip.
+    /// </summary>
+    /// <remarks>
+    /// Carried to the end and cut off there, so the tracks after it move up in the song and in what
+    /// is playing alike. The last one left stays.
+    /// </remarks>
+    /// <param name="track">The track.</param>
+    public void RemoveTrack(int track)
+    {
+        int last = Song.TrackCount - 1;
+
+        if (track < 0 || track > last || last < Song.MinTrackCount) return;
+
+        Changing("removing a track");
+
+        if (Song.MoveTrack(track, last)) _player.MoveTrack(track, last);
+
+        Song.SetTrackCount(last);
+        Cursor = Cursor.Clamp(CurrentPattern?.Lines ?? 0, last);
+        SyncInstruments();
+        RefreshStrips();
+        PointEffectSlot();
+        MarkDirty("removing a track");
+
+        OnPropertyChanged(nameof(TrackCount));
+
+        Status = $"Removed track {track + 1:00}";
     }
 
     /// <summary>Which notes are still held, however they arrived, so a chord can be recognised.</summary>

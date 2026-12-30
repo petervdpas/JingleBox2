@@ -72,6 +72,22 @@ dotnet publish -c Release -r linux-x64  # Publish for Linux
 - `Tracker/Synth/` - The synth voice: waves, ADSR, modulation, and the preset bank
 - `ViewModels/` - MainViewModel (orchestrator), PadViewModel (per-pad), MidiViewModel
 - `Views/` - Avalonia user controls (UseView, PadsView, TrackerView, RecordView, SettingsView)
+- **SEQUENCER is the tracker's song drawn the other way and holds no music of its own.**
+  `SequencerViewModel` stands over the one `TrackerViewModel`: the song, the track, the transport
+  and the undo are the tracker's. The slot open on the roll is the page's own, so the roll stays put
+  while the song plays, and `TrackerViewModel.StartsAt` is how its marker is where play begins
+- A block is a stretch of one track, `TrackBlock`, kept in the pattern and in the song file, and it
+  says nothing about the sound: notes with no block round them are given whole bars. `IBlockEdit`
+  moves, copies, stretches and splits blocks along the song, over pattern edges, and makes a pattern
+  several slots play into a copy before it changes one place. Automation stays where it is
+- `IPianoRoll` reads a track's cells as notes with a length and writes them back, a note's length
+  being a note off in its column, and the rule it keeps is that an edit to one note leaves every
+  other note as it was. `IRollDrag` is what a drag comes to in lines. The page edits through two
+  doors, `TrackerViewModel.WriteNotes` for notes and `Arrange` for blocks, one step of undo a gesture
+- The page is drawn by its own controls: `SongRuler`, `SongLanes`, `TrackHeader`, `RollRuler`,
+  `PianoRollGrid`, `PianoRollKeys`, `VelocityLane` and `LevelSlider`, with `BarRules` behind them all
+  so a bar line in one stands over the same line in the next. `TimeMark` is the playhead and the
+  marker, a layer of its own since it moves many times a second
 - The tab along the top is **DESIGNER**, and it holds both worlds on two tabs of its own,
   Machines and Effects. It was MACHINES. The page is where a machine's face
   is laid out, which is a job rather than a list of things: MACHINES read as the place your
@@ -5277,6 +5293,13 @@ whole exercise and is worth writing down rather than summarising:
   because a second way of delivering the mix is a second thing to keep in step. Through
   `PipeWireSharp`, which is managed and wraps the server's own library, so nothing native is
   shipped for it
+- **The node holds the graph at 1024 frames, through `node.force-quantum`.** The server runs
+  everything joined to one card at the smallest block anybody on it asked for, and this
+  application's own input asks for 128. Pointed at what the output is playing, it is on the
+  output's graph: 2.7 ms a block, filled by a managed thread at ordinary priority. Measured by
+  recording the node: twelve holes of 128 frames in fourteen seconds, and none with the size held.
+  From a chair that is a crackle on a held note, and nothing in the log says so, since the cushion
+  is full and no block is late. `pw-top` is where it shows, in QUANT and ERR
 - Every call into that wrapper is behind a method the compiler will not inline and marked for the
   one platform it belongs to. **A type's assembly is loaded the first time a method mentioning it
   is prepared**, so a check and a use in one method loads the library on the way to deciding

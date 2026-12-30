@@ -48,6 +48,7 @@ public class MenuShortcutTests
     [InlineData(ShortcutAction.Pads)]
     [InlineData(ShortcutAction.Fire)]
     [InlineData(ShortcutAction.Tracker)]
+    [InlineData(ShortcutAction.Sequencer)]
     [InlineData(ShortcutAction.Designer)]
     [InlineData(ShortcutAction.Settings)]
     [InlineData(ShortcutAction.MidiCc)]
@@ -342,7 +343,7 @@ public class MenuShortcutTests
     {
         var page = Page(new ShortcutMap());
 
-        Assert.Equal(8, page.Menu.Count);
+        Assert.Equal(9, page.Menu.Count);
         Assert.All(page.Menu, row => Assert.True(row.Settable));
     }
 

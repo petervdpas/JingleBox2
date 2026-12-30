@@ -1039,6 +1039,13 @@ public sealed class SongStore : ISongStore
         /// <summary>One entry per automated parameter. Empty for almost every pattern.</summary>
         public List<LaneDocument> Lanes { get; set; } = new();
 
+        /// <summary>
+        /// One entry per block made on the sequencer, as "track:line:length", or nothing for a
+        /// pattern without any, which is what every song written on the tracker's page alone has.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public List<string>? Blocks { get; set; }
+
         /// <summary>The document for a pattern, skipping every cell that holds nothing.</summary>
         public static PatternDocument From(Pattern pattern)
         {
@@ -1063,6 +1070,9 @@ public sealed class SongStore : ISongStore
             foreach (var lane in pattern.Lanes)
                 document.Lanes.Add(LaneDocument.From(lane));
 
+            if (pattern.Blocks.Count > 0)
+                document.Blocks = pattern.Blocks.Select(one => $"{one.Track}:{one.Line}:{one.Length}").ToList();
+
             return document;
         }
 
@@ -1085,6 +1095,17 @@ public sealed class SongStore : ISongStore
             foreach (var lane in Lanes)
                 if (lane.ToLane() is { } made && (made.IsMaster || made.Track < trackCount))
                     pattern.Lane(made);
+
+            foreach (var entry in Blocks ?? new List<string>())
+            {
+                var parts = entry.Split(':');
+
+                if (parts.Length == 3
+                    && int.TryParse(parts[0], out int on)
+                    && int.TryParse(parts[1], out int from) && from >= 0 && from < pattern.Lines
+                    && int.TryParse(parts[2], out int length) && length > 0)
+                    pattern.PutBlock(new TrackBlock(on, from, Math.Min(length, pattern.Lines - from)));
+            }
 
             foreach (var entry in Cells)
             {

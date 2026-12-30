@@ -33,6 +33,7 @@ public sealed class ShortcutActions : IShortcutActions
             (ShortcutAction.Pads,     "PADS",     ""),
             (ShortcutAction.Fire,     "FIRE",     ""),
             (ShortcutAction.Tracker,  "TRACKER",  ""),
+            (ShortcutAction.Sequencer, "SEQUENCER", ""),
             (ShortcutAction.Designer, "DESIGNER", ""),
             (ShortcutAction.Settings, "SETTINGS", ""),
             (ShortcutAction.MidiCc,   "MIDI CC",  "")

@@ -46,6 +46,8 @@ The pages you play on are kept apart from the pages you set things up on, so not
 
 <p align="center"><img src="docs/screenshots/tracker.png" alt="TRACKER: a song playing, with the order list, the pattern, a track chain and the song instruments" width="900" /></p>
 
+**SEQUENCER** is the same song with time running left to right. Every track holds small blocks of notes along a ruler of bars. Drag a block to another bar or another track, hold Ctrl to leave a copy behind, or press Ctrl+D to repeat it right after itself. A picked block opens on a piano roll, with a lane for the velocities under it. A part begun on TRACKER can be carried on with here and the other way round, and undo goes back through both.
+
 **MIXER** is the desk: a strip per track with level, pan, mute, solo and ducking, a master strip with its own effect chain, and strips for the pads and the recording input. Beside it, the patchbay draws where the audio goes: what the recorder takes in, how the pads, the takes and the tracks reach the mixer, and which output the mix leaves through.
 
 <p align="center"><img src="docs/screenshots/mixer.png" alt="MIXER: recorder, pads and four tracker strips, with the song and master strips" width="900" /></p>
@@ -68,7 +70,7 @@ The pages you play on are kept apart from the pages you set things up on, so not
 
 ## Around the app
 
-- **The transport** at the top of the window belongs to the page you are on: a take on RECORD, the pads on FIRE, the song on TRACKER. The space bar works it, on every window. When something is running on a page you have left, the transport keeps showing it but only stop works, and stopping hands it back to the page in front of you.
+- **The transport** at the top of the window belongs to the page you are on: a take on RECORD, the pads on FIRE, the song on TRACKER, SEQUENCER and MIXER. The space bar works it, on every window. When something is running on a page you have left, the transport keeps showing it but only stop works, and stopping hands it back to the page in front of you.
 - **Pointing** is how a controller is mapped. Press Ctrl+Shift+M, rest the pointer on a knob, a fader or a button anywhere in the app, and touch the control on the hardware.
 - **Undo** works on every page that edits something: the pattern, the song, the instruments, the pads, the designer and the recordings shelf.
 - **Help** is built in. Ctrl+H opens it, every page has a badge leading to its own topic, and each device carries a help page of its own.

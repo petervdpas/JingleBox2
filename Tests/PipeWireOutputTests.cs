@@ -123,4 +123,26 @@ public sealed class PipeWireOutputTests
         Assert.False(_pipe.Present);
         Assert.Contains("Linux", _pipe.Missing, StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>The node says how big a block it is asked for, and does not leave it to the graph.</summary>
+    /// <remarks>
+    /// Left to the graph it is the smallest anything on it asked for, and this application's own
+    /// input asks for 128 frames. Heard as crackle on a held note: a hole of 128 frames each time
+    /// the filling thread was a few milliseconds late.
+    /// </remarks>
+    /// <param name="rate">Frames a second.</param>
+    [Theory]
+    [InlineData(44100)]
+    [InlineData(48000)]
+    public void The_node_holds_the_graph_at_a_block_it_can_fill(int rate)
+    {
+        var told = PipeWireOutput.Properties(rate);
+
+        Assert.Equal("1024", told["node.force-quantum"]);
+        Assert.Equal("1024/" + rate, told["node.latency"]);
+
+        double milliseconds = PipeWireOutput.QuantumFrames * 1000.0 / rate;
+
+        Assert.InRange(milliseconds, 15, 30);
+    }
 }

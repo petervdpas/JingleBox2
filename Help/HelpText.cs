@@ -66,6 +66,8 @@ public sealed class HelpText : IHelpText
     public const string RecordCapture = "record.capture";
     /// <summary>How the pattern grid is read and written.</summary>
     public const string TrackerPattern = "tracker.pattern";
+    /// <summary>The same song as lanes and a piano roll.</summary>
+    public const string SequencerNotes = "sequencer.notes";
     /// <summary>What a song holds and how one travels.</summary>
     public const string TrackerSong = "tracker.song";
     /// <summary>A control moving over the lines of a pattern.</summary>

@@ -159,6 +159,15 @@
                            Instruments="{Binding $parent[TabItem].DataContext.Machines}" />
       </TabItem>
 
+      <!-- The tracker's own song drawn the other way: lanes along the order and the notes of one
+           track on a piano roll. Beside it, since the two are two pictures of one thing. -->
+      <TabItem>
+        <TabItem.Header>
+          <views:ShortcutLabel Word="SEQUENCER" For="Sequencer" />
+        </TabItem.Header>
+        <views:SequencerView DataContext="{Binding Sequencer}" />
+      </TabItem>
+
       <!-- Where machines and effects are built, as opposed to the rack in the tracker, which
            is what is installed. Switched on under Looks, since somebody firing jingles has no
            use for it.

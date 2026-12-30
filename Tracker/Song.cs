@@ -545,7 +545,7 @@ public sealed class Song
                 Patterns[at].Name = wanted.Name;
                 Patterns[at].Restore(
                     wanted.Cells(), wanted.Lines, wanted.TrackCount,
-                    wanted.ColumnCounts(), wanted.LaneCopy());
+                    wanted.ColumnCounts(), wanted.LaneCopy(), wanted.Blocks.ToList());
             }
             else
             {

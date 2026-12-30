@@ -117,6 +117,15 @@ public interface ITrackerHistory
     /// <summary>And the next redo.</summary>
     Pattern? RedoIsAbout { get; }
 
+    /// <summary>
+    /// Ends whatever is being gathered, so the next edit is a step of its own.
+    /// </summary>
+    /// <remarks>
+    /// Said before an edit that is one act however soon it follows another of its kind, such as
+    /// repeating a block twice in half a second.
+    /// </remarks>
+    void Settle();
+
     /// <summary>Empties it. For a song being closed, or opened.</summary>
     void Forget();
 }

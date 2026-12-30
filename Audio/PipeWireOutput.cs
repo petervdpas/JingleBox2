@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
 using JingleBox2.Audio.Interfaces;
@@ -173,6 +174,22 @@ public sealed class PipeWireOutput : IPipeWireOutput
     private const int Channels = 2;
 
     /// <summary>
+    /// How many frames the server asks for at a time while this node is on its graph.
+    /// </summary>
+    /// <remarks>
+    /// The server runs everything joined to one card at one block size, and unless a node says
+    /// otherwise that is the smallest anybody on it asked for. This application's own input asks
+    /// for 128 frames, and pointed at what the output is playing it is on the same graph as the
+    /// output: 2.7 ms a block, which a thread at ordinary priority misses, and every miss is a
+    /// hole of 128 frames.
+    ///
+    /// Forced rather than asked for, since asking is what the smallest wins. 1024 is the server's
+    /// own default, so a graph nobody has made smaller is left exactly as it was. An input on a
+    /// card of its own keeps the size it asked for.
+    /// </remarks>
+    internal const int QuantumFrames = 1024;
+
+    /// <summary>
     /// Makes the node and starts it, with the lock held.
     /// </summary>
     /// <remarks>
@@ -185,6 +202,9 @@ public sealed class PipeWireOutput : IPipeWireOutput
     /// mixer, which is where the plugins are, and a plugin in a process of its own can be late;
     /// late on that thread is somebody's whole graph stuttering rather than this application's
     /// own audio.
+    ///
+    /// **So the block it is asked for has to be one an ordinary thread can fill**, which is what
+    /// <see cref="QuantumFrames"/> is told to the server for.
     /// </remarks>
     /// <param name="rate">Frames a second.</param>
     [SupportedOSPlatform("linux")]
@@ -203,15 +223,7 @@ public sealed class PipeWireOutput : IPipeWireOutput
             Rate: rate,
             Channels: Channels,
             WriteData: Fill,
-            Properties: new Dictionary<string, string>
-            {
-                ["media.type"] = "Audio",
-                ["media.category"] = "Playback",
-                ["media.role"] = "Production",
-                ["application.name"] = Named,
-                ["node.name"] = Named,
-                ["node.description"] = Named
-            },
+            Properties: Properties(rate),
             RealTimeProcess: false);
 
         var made = context.CreateStream(options);
@@ -221,10 +233,25 @@ public sealed class PipeWireOutput : IPipeWireOutput
         made.SetActive(true);
 
         Log.Write(LogArea.Audio, () =>
-            "server: on the graph as '" + Named + "', " + Channels + " channels at " + rate + " Hz");
+            "server: on the graph as '" + Named + "', " + Channels + " channels at " + rate + " Hz, "
+            + QuantumFrames + " frames at a time");
 
         return true;
     }
+
+    /// <summary>What the server is told about the node as it is made.</summary>
+    /// <param name="rate">Frames a second.</param>
+    internal static Dictionary<string, string> Properties(int rate) => new()
+    {
+        ["media.type"] = "Audio",
+        ["media.category"] = "Playback",
+        ["media.role"] = "Production",
+        ["application.name"] = Named,
+        ["node.name"] = Named,
+        ["node.description"] = Named,
+        ["node.latency"] = QuantumFrames + "/" + rate,
+        ["node.force-quantum"] = QuantumFrames.ToString(CultureInfo.InvariantCulture)
+    };
 
     /// <summary>What the node is called wherever anybody looks at it.</summary>
     private const string Named = "JingleBox2";

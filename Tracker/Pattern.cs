@@ -305,6 +305,7 @@ public sealed class Pattern
     {
         Array.Fill(_cells, TrackerCell.Empty);
         _lanes.Clear();
+        _blocks.Clear();
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -320,8 +321,76 @@ public sealed class Pattern
             for (int column = 0; column < ColumnsOn(track); column++)
                 this[line, track, column] = TrackerCell.Empty;
 
-        if (_lanes.RemoveAll(one => one.Track == track) > 0)
+        if (_lanes.RemoveAll(one => one.Track == track) + _blocks.RemoveAll(one => one.Track == track) > 0)
             Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>The blocks somebody made on the sequencer, by track and then by line.</summary>
+    /// <remarks>
+    /// How the notes are handled and nothing about how they sound. A note with no block round it
+    /// plays like any other, and is given one where blocks are drawn.
+    /// </remarks>
+    private readonly List<TrackBlock> _blocks = new();
+
+    /// <inheritdoc cref="_blocks"/>
+    public IReadOnlyList<TrackBlock> Blocks => _blocks;
+
+    /// <summary>The blocks made on one track, by line.</summary>
+    /// <param name="track">The track.</param>
+    public IEnumerable<TrackBlock> BlocksOn(int track) => _blocks.Where(one => one.Track == track);
+
+    /// <summary>Makes a stretch a block, taking it off whatever block had it.</summary>
+    /// <param name="block">The block, held inside the pattern.</param>
+    public void PutBlock(TrackBlock block)
+    {
+        int line = Math.Clamp(block.Line, 0, Lines - 1);
+        int end = Math.Clamp(block.End, line + 1, Lines);
+
+        if (block.Track < 0 || block.Track >= TrackCount) return;
+
+        Cut(block.Track, line, end);
+        _blocks.Add(new TrackBlock(block.Track, line, end - line));
+        _blocks.Sort((a, b) => a.Track != b.Track ? a.Track.CompareTo(b.Track) : a.Line.CompareTo(b.Line));
+
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Takes a stretch out of the blocks on a track. What is written there stays.</summary>
+    /// <param name="track">The track.</param>
+    /// <param name="line">The first line.</param>
+    /// <param name="end">The first line after.</param>
+    public void CutBlocks(int track, int line, int end)
+    {
+        if (Cut(track, line, end)) Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>The cut itself, which leaves what sticks out on either side as blocks of their own.</summary>
+    /// <returns>Whether a block was there.</returns>
+    private bool Cut(int track, int line, int end)
+    {
+        var hit = _blocks.Where(one => one.Track == track && one.Line < end && one.End > line).ToList();
+
+        foreach (var block in hit)
+        {
+            _blocks.Remove(block);
+
+            if (block.Line < line) _blocks.Add(block with { Length = line - block.Line });
+            if (block.End > end) _blocks.Add(new TrackBlock(track, end, block.End - end));
+        }
+
+        return hit.Count > 0;
+    }
+
+    /// <summary>Drops the blocks a change of shape left outside the pattern, and shortens the ones it cut.</summary>
+    private void FitBlocks()
+    {
+        for (int at = _blocks.Count - 1; at >= 0; at--)
+        {
+            var block = _blocks[at];
+
+            if (block.Track >= TrackCount || block.Line >= Lines) _blocks.RemoveAt(at);
+            else if (block.End > Lines) _blocks[at] = block with { Length = Lines - block.Line };
+        }
     }
 
     /// <summary>The lane about that parameter on that track, if there is one.</summary>
@@ -425,6 +494,9 @@ public sealed class Pattern
             else if (step < 0 && lane.Track >= to && lane.Track < from) lane.Track++;
         }
 
+        for (int at = 0; at < _blocks.Count; at++)
+            _blocks[at] = _blocks[at] with { Track = Song.WhereTrackWent(_blocks[at].Track, from, to) };
+
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -456,6 +528,7 @@ public sealed class Pattern
 
         copy._layout = new Layout(cells, columns, Starts(columns));
         copy._lanes.AddRange(_lanes.Select(one => one.Clone()));
+        copy._blocks.AddRange(_blocks);
         return copy;
     }
 
@@ -524,8 +597,16 @@ public sealed class Pattern
     /// the way out: a step is kept and may be put back more than once, and handing over its own
     /// lanes would let the next edit reach into the history and change what it holds.
     /// </remarks>
+    /// <param name="cells">The cells, as <see cref="Cells"/> gave them.</param>
+    /// <param name="lines">How many lines it had.</param>
+    /// <param name="trackCount">How many tracks.</param>
+    /// <param name="columns">How many note columns each track had.</param>
+    /// <param name="lanes">The automation it had.</param>
+    /// <param name="blocks">
+    /// The blocks it had, or nothing to keep the ones it has, for a step that was about the notes.
+    /// </param>
     public void Restore(TrackerCell[] cells, int lines, int trackCount, IReadOnlyList<int>? columns,
-                        IReadOnlyList<AutomationLane>? lanes)
+                        IReadOnlyList<AutomationLane>? lanes, IReadOnlyList<TrackBlock>? blocks = null)
     {
         if (cells is null) return;
 
@@ -548,6 +629,14 @@ public sealed class Pattern
 
         Lines = newLines;
         TrackCount = newTracks;
+
+        if (blocks is not null)
+        {
+            _blocks.Clear();
+            _blocks.AddRange(blocks);
+        }
+
+        FitBlocks();
 
         Changed?.Invoke(this, EventArgs.Empty);
     }
@@ -593,6 +682,7 @@ public sealed class Pattern
 
         _lanes.RemoveAll(one => !one.IsMaster && one.Track >= newTracks);
         foreach (var lane in _lanes) lane.FitTo(newLines);
+        FitBlocks();
 
         Changed?.Invoke(this, EventArgs.Empty);
     }

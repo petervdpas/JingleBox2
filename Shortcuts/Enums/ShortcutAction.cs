@@ -53,6 +53,9 @@ public enum ShortcutAction
     /// <summary>TRACKER, the song and the rack beside it.</summary>
     Tracker,
 
+    /// <summary>SEQUENCER, the same song as lanes and a piano roll.</summary>
+    Sequencer,
+
     /// <summary>DESIGNER, which is only there when it has been asked for in SETTINGS.</summary>
     Designer,
 

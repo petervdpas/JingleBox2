@@ -140,6 +140,7 @@ public class HelpTopicTests
             "PadsView.axaml",
             "UseView.axaml",
             "TrackerView.axaml",
+            "SequencerView.axaml",
             "RackView.axaml",
             "DesignerView.axaml",
             "ControlLinksView.axaml"

@@ -1,0 +1,212 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:JingleBox2.ViewModels"
+             xmlns:views="clr-namespace:JingleBox2.Views"
+             xmlns:ui="clr-namespace:JingleBox2.Rack.Controls;assembly=JingleBox2.Rack.Controls"
+             x:Class="JingleBox2.Views.SequencerView"
+             x:DataType="vm:SequencerViewModel">
+
+  <UserControl.Styles>
+    <Style Selector="TextBlock.field">
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Opacity" Value="0.8" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+
+    <!-- A cap that is down is lit, or on and off look the same from a chair. -->
+    <Style Selector="ui|PushButton[IsChecked=True]">
+      <Setter Property="Colour" Value="{DynamicResource Color.Accent}" />
+    </Style>
+  </UserControl.Styles>
+
+  <DockPanel Classes="tabRoot">
+
+    <Border DockPanel.Dock="Top" Classes="card stacked">
+      <Grid ColumnDefinitions="*,Auto">
+        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <!-- Where the song is, the way a sequencer says it, and how long that has been. -->
+          <TextBlock Text="{Binding Position}" FontFamily="{x:Static ui:PatternFont.Family}" FontSize="20"
+                     MinWidth="92" VerticalAlignment="Center"
+                     ToolTip.Tip="Bar, beat and sixteenth: where the song is, or where it starts from." />
+
+          <views:TimeReadout Time="{Binding Tracker.Elapsed}" ReadingSize="15" VerticalAlignment="Center" />
+
+          <StackPanel Orientation="Horizontal" Margin="16,0,0,0">
+            <TextBlock Classes="field" Text="BPM" Margin="0,0,6,0" />
+            <ui:NumberField Value="{Binding Tracker.ShownBpm}"
+                            Classes.moving="{Binding Tracker.TempoMoving}"
+                            Minimum="20" Maximum="400" SmallStep="1" LargeStep="10" Width="76"
+                            ToolTip.Tip="The song's tempo, saved with it." />
+          </StackPanel>
+
+          <ui:PushButton Margin="16,0,0,0" VerticalAlignment="Center" CapText="Loop" CapHeight="24" IsLatching="True"
+                         IsChecked="{Binding Tracker.LoopPlayback}"
+                         ToolTip.Tip="On, the song comes round again at its end. A loop dragged along the bars goes round either way." />
+
+          <views:HelpBadge Topic="sequencer.notes" Margin="16,0,0,0" />
+        </WrapPanel>
+
+        <Button Grid.Column="1" Content="Save song" VerticalAlignment="Top" Margin="12,0,0,0"
+                Command="{Binding Tracker.SaveCommand}"
+                Classes.save="{Binding Tracker.NeedsSaving}"
+                ToolTip.Tip="Writes the song to disc. The button goes green while there are changes that are not on disc yet." />
+      </Grid>
+    </Border>
+
+    <!-- What plays the track you are on and what it goes through, as under the pattern. -->
+    <views:FoldStrip DockPanel.Dock="Bottom" Title="instrument/effect chain" Topic="tracker.effects" Margin="0,10,0,0"
+                     Count="{Binding Tracker.TrackEffect.Count}"
+                     IsOpen="{Binding ShowsChain, Mode=TwoWay}"
+                     StripHeight="{Binding Tracker.ChainHeight, Mode=TwoWay}">
+      <views:PluginStrip DataContext="{Binding Tracker.TrackEffect}" />
+    </views:FoldStrip>
+
+    <Grid RowDefinitions="11*,12,12*">
+
+      <!-- The song. The headers and the ruler stand outside the scroll area, so they stay in
+           sight while the blocks move under them. -->
+      <Border Classes="card" Padding="0" ClipToBounds="True">
+        <Grid ColumnDefinitions="226,*" RowDefinitions="42,*">
+          <DockPanel Margin="10,0,8,0">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+              <ui:PushButton CapText="&#x2212;" CapWidth="24" CapHeight="20" Pressed="OnLanesOut" ToolTip.Tip="Zoom out. Control and the wheel over the blocks does the same." />
+              <ui:PushButton CapText="+" CapWidth="24" CapHeight="20" Pressed="OnLanesIn" ToolTip.Tip="Zoom in. Control and the wheel over the blocks does the same." />
+            </StackPanel>
+            <ui:PushButton CapText="+ Track" CapHeight="22" Command="{Binding AddTrackCommand}"
+                           HorizontalAlignment="Left" VerticalAlignment="Center"
+                           ToolTip.Tip="One more track at the bottom. Click a track's instrument to choose what plays it or to take the track out." />
+          </DockPanel>
+
+          <Panel Grid.Column="1">
+            <views:SongRuler x:Name="Ruler" Slots="{Binding Slots}" Slot="{Binding Slot}" Bar="{Binding Bar}"
+                             LineWidth="{Binding #Lanes.LineWidth}">
+              <views:SongRuler.ContextMenu>
+                <ContextMenu x:DataType="vm:SequencerViewModel">
+                  <MenuItem Header="New pattern" Command="{Binding AddSlotCommand}"
+                            ToolTip.Tip="An empty pattern at the end of the song." />
+                  <MenuItem Header="Copy pattern" Command="{Binding CopySlotCommand}"
+                            ToolTip.Tip="A copy of this pattern right after it, every track in it, to make a variation of." />
+                  <MenuItem Header="Remove pattern from the song" Command="{Binding RemoveSlotCommand}"
+                            ToolTip.Tip="Takes this stretch out of the song on every track, and what follows moves up." />
+                  <Separator />
+                  <MenuItem Header="Clear the loop" Command="{Binding Tracker.ClearLoopCommand}"
+                            IsEnabled="{Binding Tracker.HasLoop}" />
+                </ContextMenu>
+              </views:SongRuler.ContextMenu>
+            </views:SongRuler>
+            <views:TimeMark IsMarker="True" Line="{Binding Marker}" LineWidth="{Binding #Lanes.LineWidth}"
+                            ScrollOffset="{Binding #Ruler.ScrollOffset}" />
+            <views:TimeMark Line="{Binding SongLine}" LineWidth="{Binding #Lanes.LineWidth}"
+                            ScrollOffset="{Binding #Ruler.ScrollOffset}" />
+          </Panel>
+
+          <ScrollViewer x:Name="HeaderScroll" Grid.Row="1"
+                        HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Hidden">
+            <ItemsControl ItemsSource="{Binding Tracker.Strips}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:TrackStripViewModel">
+                  <views:TrackHeader Picked="OnTrackPicked" InstrumentPressed="OnInstrument"
+                                     ToolTip.Tip="{Binding InstrumentTip}" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+
+          <ScrollViewer x:Name="LaneScroll" Grid.Row="1" Grid.Column="1"
+                        HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+            <Panel HorizontalAlignment="Left" VerticalAlignment="Top">
+              <views:SongLanes x:Name="Lanes" Bar="{Binding Bar}"
+                               Blocks="{Binding Blocks}" Picked="{Binding Picked}"
+                               TrackCount="{Binding Tracker.TrackCount}"
+                               SongLines="{Binding SongLines}" Track="{Binding Track}">
+                <views:SongLanes.ContextMenu>
+                  <ContextMenu>
+                    <MenuItem Header="Repeat" InputGesture="Ctrl+D" Click="OnRepeatBlocks"
+                              ToolTip.Tip="The picked blocks once more, right after themselves." />
+                    <MenuItem Header="Split at the marker" InputGesture="Ctrl+E" Click="OnSplitBlocks" />
+                    <Separator />
+                    <MenuItem Header="Cut" InputGesture="Ctrl+X" Click="OnCutBlocks" />
+                    <MenuItem Header="Copy" InputGesture="Ctrl+C" Click="OnCopyBlocks" />
+                    <MenuItem Header="Paste at the marker" InputGesture="Ctrl+V" Click="OnPasteBlocks" />
+                    <Separator />
+                    <MenuItem Header="Delete" InputGesture="Delete" Click="OnDeleteBlocks" />
+                  </ContextMenu>
+                </views:SongLanes.ContextMenu>
+              </views:SongLanes>
+              <views:TimeMark IsMarker="True" Line="{Binding Marker}" LineWidth="{Binding #Lanes.LineWidth}" />
+              <views:TimeMark x:Name="SongMark" Line="{Binding SongLine}" LineWidth="{Binding #Lanes.LineWidth}" />
+            </Panel>
+          </ScrollViewer>
+        </Grid>
+      </Border>
+
+      <GridSplitter Grid.Row="1" Classes="handle" ResizeDirection="Rows" />
+
+      <!-- And the notes of the block picked above. -->
+      <Border Grid.Row="2" Classes="card" Padding="0" ClipToBounds="True">
+        <DockPanel>
+          <DockPanel DockPanel.Dock="Top" Margin="10,6,8,6">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+              <ui:PushButton CapText="&#x2212;" CapWidth="24" CapHeight="20" Pressed="OnRollOut" ToolTip.Tip="Zoom out. Control and the wheel over the notes does the same." />
+              <ui:PushButton CapText="+" CapWidth="24" CapHeight="20" Pressed="OnRollIn" ToolTip.Tip="Zoom in. Control and the wheel over the notes does the same." />
+            </StackPanel>
+            <WrapPanel Orientation="Horizontal">
+              <TextBlock Classes="cardTitle" Text="{Binding Heading}" VerticalAlignment="Center" Margin="0,0,16,0" />
+
+              <ui:PushButton CapText="Draw" CapHeight="24" IsLatching="True" Margin="0,0,16,0"
+                             IsChecked="{Binding Draws}" VerticalAlignment="Center"
+                             ToolTip.Tip="On, a press on an empty place of the roll draws a note. Off, a double click does, and a drag picks notes. Key: B" />
+
+              <StackPanel Orientation="Horizontal" Margin="0,0,16,0">
+                <TextBlock Classes="field" Text="Snap" Margin="0,0,6,0" />
+                <ui:Chooser ItemsSource="{Binding Snaps}" SelectedItem="{Binding Snap}"
+                            FieldWidth="120" ShowPosition="False" Wraps="False" VerticalAlignment="Center"
+                            ToolTip.Tip="The step a note is drawn, moved and stretched by. Blocks go by the bar, and by the beat once you zoom in." />
+              </StackPanel>
+
+              <StackPanel Orientation="Horizontal" Margin="0,0,16,0">
+                <TextBlock Classes="field" Text="Velocity" Margin="0,0,6,0" />
+                <ui:NumberField Value="{Binding SelectedVolume}" IsEnabled="{Binding HasSelected}"
+                                Minimum="0" Maximum="128" SmallStep="1" LargeStep="16" Width="70"
+                                ToolTip.Tip="How loud the picked notes are. 128 is full, which is 80 in the pattern's volume column." />
+              </StackPanel>
+
+              <TextBlock Classes="field" IsVisible="{Binding IsSilent}"
+                         Text="Nothing plays this track yet. Click its name above to choose an instrument." VerticalAlignment="Center" />
+            </WrapPanel>
+          </DockPanel>
+
+          <Grid ColumnDefinitions="48,*" RowDefinitions="20,*,Auto,58">
+            <Panel Grid.Column="1">
+              <views:RollRuler x:Name="RollBars" Bar="{Binding Bar}" Step="{Binding Step}" Before="{Binding BarsBefore}"
+                               LineWidth="{Binding #Roll.LineWidth}" />
+              <views:TimeMark IsMarker="True" Line="{Binding RollMarker}" LineWidth="{Binding #Roll.LineWidth}"
+                              ScrollOffset="{Binding #RollBars.ScrollOffset}" />
+            </Panel>
+
+            <views:PianoRollKeys x:Name="Keys" Grid.Row="1" />
+
+            <ScrollViewer x:Name="RollScroll" Grid.Row="1" Grid.Column="1"
+                          HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+              <Panel HorizontalAlignment="Left" VerticalAlignment="Top">
+                <views:PianoRollGrid x:Name="Roll" Bar="{Binding Bar}" Track="{Binding Track}"
+                                     Notes="{Binding Notes}" Lines="{Binding Lines}" Open="{Binding Open}"
+                                     Step="{Binding Step}" UsualLength="{Binding UsualLength}"
+                                     Draws="{Binding Draws}" Selected="{Binding Selected}" />
+                <views:TimeMark IsMarker="True" Line="{Binding RollMarker}" LineWidth="{Binding #Roll.LineWidth}" />
+                <views:TimeMark x:Name="RollMark" Line="{Binding RollLine}" LineWidth="{Binding #Roll.LineWidth}" />
+              </Panel>
+            </ScrollViewer>
+
+            <Border Grid.Row="2" Grid.ColumnSpan="2" Height="1" Background="{DynamicResource BorderBrush}" />
+
+            <TextBlock Grid.Row="3" Classes="field" Text="Velocity" FontSize="10" HorizontalAlignment="Center" />
+            <views:VelocityLane x:Name="Velocity" Grid.Row="3" Grid.Column="1" Track="{Binding Track}"
+                                Notes="{Binding Notes}" Selected="{Binding Selected}"
+                                LineWidth="{Binding #Roll.LineWidth}" ScrollOffset="{Binding #RollBars.ScrollOffset}" />
+          </Grid>
+        </DockPanel>
+      </Border>
+    </Grid>
+  </DockPanel>
+</UserControl>

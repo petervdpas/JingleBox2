@@ -334,6 +334,9 @@ public sealed partial class MainViewModel : ObservableObject, Interfaces.IPageIn
     /// <summary>TRACKER: the song, its patterns, its mixer and the rack beside it.</summary>
     public TrackerViewModel Tracker { get; }
 
+    /// <summary>SEQUENCER: the tracker's song again, as lanes and a piano roll.</summary>
+    public SequencerViewModel Sequencer { get; }
+
     /// <summary>
     /// Says the application is closing because somebody closed it.
     /// </summary>
@@ -632,7 +635,7 @@ public sealed partial class MainViewModel : ObservableObject, Interfaces.IPageIn
     private ITransportDeck DeckForPage => SelectedTab switch
     {
         RecordTab => Record,
-        MixerTab or TrackerTab => Tracker,
+        MixerTab or TrackerTab or SequencerTab => Tracker,
         _ => _padDeck!
     };
 
@@ -655,7 +658,7 @@ public sealed partial class MainViewModel : ObservableObject, Interfaces.IPageIn
     private IShortcutContext? Page => SelectedTab switch
     {
         RecordTab => Record,
-        MixerTab or TrackerTab => Tracker,
+        MixerTab or TrackerTab or SequencerTab => Tracker,
         _ => null
     };
 
@@ -675,7 +678,7 @@ public sealed partial class MainViewModel : ObservableObject, Interfaces.IPageIn
     {
         _ when Page?.Can(action) == true => true,
 
-        ShortcutAction.Save => SelectedTab == TrackerTab && Tracker.SaveCommand.CanExecute(null),
+        ShortcutAction.Save => SelectedTab is TrackerTab or SequencerTab && Tracker.SaveCommand.CanExecute(null),
 
         ShortcutAction.Undo => OnThePads && PadHistory.CanUndo,
         ShortcutAction.Redo => OnThePads && PadHistory.CanRedo,
@@ -706,6 +709,7 @@ public sealed partial class MainViewModel : ObservableObject, Interfaces.IPageIn
         ShortcutAction.Pads => PadsTab,
         ShortcutAction.Fire => UseTab,
         ShortcutAction.Tracker => TrackerTab,
+        ShortcutAction.Sequencer => SequencerTab,
         ShortcutAction.Designer => DesignerTab,
         ShortcutAction.Settings => SettingsTab,
         ShortcutAction.MidiCc => MidiCcTab,
@@ -779,7 +783,7 @@ public sealed partial class MainViewModel : ObservableObject, Interfaces.IPageIn
 
         switch (action)
         {
-            case ShortcutAction.Save when SelectedTab == TrackerTab:
+            case ShortcutAction.Save when SelectedTab is TrackerTab or SequencerTab:
                 Tracker.SaveCommand.Execute(null);
                 break;
 
@@ -876,17 +880,19 @@ public sealed partial class MainViewModel : ObservableObject, Interfaces.IPageIn
 
         if (_cfg.FreeTrackerPlugins)
         {
-            bool onTracker = value is TrackerTab or MixerTab;
+            bool onTracker = value is TrackerTab or SequencerTab or MixerTab;
 
             if (_wasOnTracker && !onTracker) Tracker.LetGoOfPlugins();
             else if (!_wasOnTracker && onTracker) Tracker.TakeUpPlugins();
         }
 
-        _wasOnTracker = value is TrackerTab or MixerTab;
+        _wasOnTracker = value is TrackerTab or SequencerTab or MixerTab;
 
         Transport?.Moved();
 
         if (value == TrackerTab) Tracker.RefreshRack();
+
+        Sequencer.IsShown = value == SequencerTab;
 
         OnPropertyChanged(nameof(ShowsTransport));
         OnPropertyChanged(nameof(TabStripRoom));
@@ -896,14 +902,14 @@ public sealed partial class MainViewModel : ObservableObject, Interfaces.IPageIn
     /// Whether the transport is worth showing on the page you are on.
     /// </summary>
     /// <remarks>
-    /// The three pages you play on: the pads on FIRE, a recording on RECORD, the song on
-    /// TRACKER. PADS and SETTINGS are where things are set up rather than played, and a
+    /// The pages you play on: the pads on FIRE, a recording on RECORD, the song on TRACKER, on
+    /// SEQUENCER and on MIXER. PADS and SETTINGS are where things are set up rather than played, and a
     /// transport standing over either is four buttons about something you are not doing.
     ///
     /// Written out rather than "not settings", so that adding a page makes somebody decide
     /// which kind it is instead of quietly getting a transport it has no use for.
     /// </remarks>
-    public bool ShowsTransport => SelectedTab is MixerTab or UseTab or RecordTab or TrackerTab;
+    public bool ShowsTransport => SelectedTab is MixerTab or UseTab or RecordTab or TrackerTab or SequencerTab;
 
     /// <summary>
     /// Room kept at the end of the tab strip for the transport, and none when it is away.
@@ -942,14 +948,17 @@ public sealed partial class MainViewModel : ObservableObject, Interfaces.IPageIn
     /// <summary>The song, and the rack beside it.</summary>
     private const int TrackerTab = 4;
 
+    /// <summary>The same song as lanes and a piano roll.</summary>
+    private const int SequencerTab = 5;
+
     /// <summary>Where a machine's face is laid out, and only in the strip when it is asked for.</summary>
-    private const int DesignerTab = 5;
+    private const int DesignerTab = 6;
 
     /// <summary>Named for the sake of the list, though nothing asks about it by name.</summary>
-    private const int SettingsTab = 6;
+    private const int SettingsTab = 7;
 
     /// <summary>The control templates, which is the last word along the top.</summary>
-    private const int MidiCcTab = 7;
+    private const int MidiCcTab = 8;
 
     /// <summary>
     /// Tells the bar where you are now.
@@ -964,7 +973,7 @@ public sealed partial class MainViewModel : ObservableObject, Interfaces.IPageIn
         UseTab or PadsTab => Pads.Count + (Pads.Count == 1 ? " pad" : " pads") +
                              "  ·  profile " + (string.IsNullOrWhiteSpace(SelectedProfileName) ? "default" : SelectedProfileName),
         RecordTab => Record.Context,
-        MixerTab or TrackerTab => Tracker.Context,
+        MixerTab or TrackerTab or SequencerTab => Tracker.Context,
         _ => ""
     };
 
@@ -2608,9 +2617,13 @@ public sealed partial class MainViewModel : ObservableObject, Interfaces.IPageIn
             audio, rack, Record.Recordings, _machines, settings, _hints, Plugins, waveformService, _effects,
             _effectInFront);
 
+        Sequencer = new SequencerViewModel(Tracker);
+
         UseDeskChain();
 
         Machines = new RackViewModel(rack, Tracker, _machines, Record.Recordings, waveformService, Plugins, _effects, _hints);
+
+        Sequencer.Offers = () => Machines.Offered;
 
         MachineShelf = new SoundMachineShelfViewModel(_machines);
 
