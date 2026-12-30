@@ -77,6 +77,9 @@ public sealed class TakeTap : ITakeTap
     public byte[] Take => _kept.Take;
 
     /// <inheritdoc/>
+    public void Release(byte[] take) => _kept.Release(take);
+
+    /// <inheritdoc/>
     public void Start()
     {
         lock (_lock)

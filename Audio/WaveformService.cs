@@ -1,6 +1,5 @@
 using JingleBox2.Audio.Records;
 using System;
-using System.Collections.Generic;
 using System.IO;
 using JingleBox2.Audio.Interfaces;
 
@@ -258,7 +257,7 @@ public sealed class WaveformService : IWaveformService
 
         pixelWidth = (int)Math.Min(pixelWidth, Math.Max(1, frames));
 
-        var peaks = new List<float>(pixelWidth);
+        var peaks = new float[pixelWidth];
 
         for (int pixel = 0; pixel < pixelWidth; pixel++)
         {
@@ -278,9 +277,9 @@ public sealed class WaveformService : IWaveformService
                     maxPeak = normalized;
             }
 
-            peaks.Add(maxPeak);
+            peaks[pixel] = maxPeak;
         }
 
-        return peaks.ToArray();
+        return peaks;
     }
 }

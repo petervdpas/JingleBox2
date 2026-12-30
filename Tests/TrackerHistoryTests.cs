@@ -426,4 +426,29 @@ public class TrackerHistoryTests : IDisposable
         Assert.False(_history.CanUndo);
         Assert.False(_history.CanRedo);
     }
+
+    /// <summary>Undoing and then editing does not use up the room the history has.</summary>
+    /// <remarks>
+    /// The steps an edit throws off the redo list have to come off the total as well. Four hundred
+    /// rounds of the largest pattern are more than twice the ceiling, so a total that kept them
+    /// would leave room for one step and every edit but the last would be past undoing.
+    /// </remarks>
+    [Fact]
+    public void What_was_undone_and_written_over_stops_counting()
+    {
+        var big = new Pattern(256, 32);
+
+        for (int at = 0; at < 400; at++)
+        {
+            Edits.EnterNote(big, At(at % 200), new Note(40 + at % 40), 0);
+            _history.Undo();
+        }
+
+        for (int at = 0; at < 10; at++) Edits.EnterNote(big, At(at), new Note(60), 0);
+
+        int back = 0;
+        while (_history.Undo()) back++;
+
+        Assert.Equal(10, back);
+    }
 }

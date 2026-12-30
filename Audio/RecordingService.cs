@@ -680,17 +680,22 @@ public sealed class RecordingService : IRecordingService, IDisposable
     /// take with the delay on it twice, which is a fault nobody would spot until they played it
     /// back. It writes one file for the same reason there is no twin: the clean copy of a mix is
     /// the capture without whatever was patched in, which is not the same performance.
+    ///
+    /// Both buffers let their copy go once the file is written, and not before: a write that
+    /// failed leaves the take where it was, since it is still the only copy there is.
     /// </remarks>
     public Task<SavedTake> WriteTakeAsync(string folder, string fileName, string cleanName)
     {
-        byte[] pcmData = _heard.Take;
+        byte[] captured = _heard.Take;
+        byte[] summed = _tap.Take;
+        byte[] pcmData = captured;
         int rate = _sampleRate;
         int channels = _channels;
-        bool offBus = _tap.Mixed && _tap.Take.Length > 0;
+        bool offBus = _tap.Mixed && summed.Length > 0;
 
         if (offBus)
         {
-            pcmData = _tap.Take;
+            pcmData = summed;
             rate = _tap.Rate;
             channels = _tap.Channels;
         }
@@ -712,6 +717,7 @@ public sealed class RecordingService : IRecordingService, IDisposable
                 if (effect is not { } chain || Empty(chain))
                 {
                     _wav.Write(filePath, pcmData, rate, channels);
+                    Written(captured, summed);
                     return new SavedTake(filePath, null);
                 }
 
@@ -721,6 +727,7 @@ public sealed class RecordingService : IRecordingService, IDisposable
 
                 _wav.Write(cleanPath, pcmData, rate, channels);
                 _wav.Write(filePath, worked, rate, _effects.Channels);
+                Written(captured, summed);
 
                 return new SavedTake(filePath, cleanPath);
             }
@@ -729,6 +736,15 @@ public sealed class RecordingService : IRecordingService, IDisposable
                 throw new InvalidOperationException($"Failed to save recording: {ex.Message}", ex);
             }
         });
+    }
+
+    /// <summary>Lets both copies of a take go, now that it is on disc.</summary>
+    /// <param name="captured">What the capture kept.</param>
+    /// <param name="summed">What came off the recorder's bus.</param>
+    private void Written(byte[] captured, byte[] summed)
+    {
+        _heard.Release(captured);
+        _tap.Release(summed);
     }
 
     /// <summary>Whether a chain would leave a take exactly as it found it.</summary>

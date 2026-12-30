@@ -52,6 +52,21 @@ public interface ISampleStore
     /// </remarks>
     void Invalidate(string filePath);
 
+    /// <summary>
+    /// Forgets every recording these instruments do not play, for another song being opened.
+    /// </summary>
+    /// <remarks>
+    /// A decoded recording is up to fifty megabytes, so without this every song opened in a
+    /// session would stay in memory until the application closed. What both songs play is kept,
+    /// and anything else that is asked for again is read again. A voice still sounding holds the
+    /// audio it was started with, so nothing is cut off by this.
+    ///
+    /// The failures go with the rest: a recording that was missing under the last song may have
+    /// been put back since.
+    /// </remarks>
+    /// <param name="instruments">The instruments whose recordings stay.</param>
+    void KeepOnly(IEnumerable<TrackerInstrument> instruments);
+
     /// <summary>Forgets everything, for a song being closed or the player being put down.</summary>
     void Clear();
 }

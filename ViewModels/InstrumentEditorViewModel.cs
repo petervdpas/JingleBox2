@@ -673,7 +673,7 @@ public sealed class InstrumentEditorViewModel : ObservableObject, Shortcuts.Inte
     /// <summary>Listens to recordings and says which drum each piece of one is.</summary>
     private readonly IDrumListener _listener = new DrumListener();
 
-    /// <summary>Recordings decoded once, since a chop is named again every time a cut is dragged.</summary>
+    /// <summary>Decodes a recording to be listened to, and holds it no longer than that takes.</summary>
     private readonly ISampleStore _heardFrom = new SampleStore();
 
     /// <summary>What was heard in the last recording listened to, kept for the next drag of a cut on it.</summary>
@@ -685,7 +685,8 @@ public sealed class InstrumentEditorViewModel : ObservableObject, Shortcuts.Inte
     /// <remarks>
     /// The recording is listened to once and what was heard is kept, so dragging a cut names the
     /// pieces again from what is already known rather than listening to the whole recording on
-    /// every movement of the hand. Only the pieces are named: a pad past the last piece is empty
+    /// every movement of the hand. The decoded audio itself is let go of once it has been heard,
+    /// since only the hits are asked for again. Only the pieces are named: a pad past the last piece is empty
     /// and keeps no name.
     /// </remarks>
     /// <param name="kit">The kit that has just been cut.</param>
@@ -698,6 +699,8 @@ public sealed class InstrumentEditorViewModel : ObservableObject, Shortcuts.Inte
         {
             heard = (path, _listener.Listen(_heardFrom.Load(path)));
             _heard = heard;
+
+            _heardFrom.Invalidate(path);
         }
 
         var pieces = kit.Pads.Where(pad => pad.FilePath == path && pad.Shape is not null).ToList();

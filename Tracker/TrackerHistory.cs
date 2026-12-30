@@ -174,8 +174,8 @@ public sealed class TrackerHistory : ITrackerHistory
         public Func<Song, Song, bool> Onto = null!;
 
         /// <inheritdoc/>
-        /// <remarks>The text, which is what is actually being kept.</remarks>
-        public override long Bytes => Said.Length;
+        /// <remarks>The text, which is what is actually being kept, at two bytes a character.</remarks>
+        public override long Bytes => Said.Length * (long)sizeof(char);
 
         /// <inheritdoc/>
         /// <remarks>False when the text will not read back, which costs this step and no other.</remarks>
@@ -270,13 +270,19 @@ public sealed class TrackerHistory : ITrackerHistory
     /// <remarks>
     /// Doing something new is what makes what was undone unreachable. Anything else would mean a
     /// redo that puts back an edit somebody has since typed over.
+    ///
+    /// What those steps weighed comes off the total with them. Left on, every undo followed by an
+    /// edit would take room from the ceiling for good, and a long session would end up keeping one
+    /// step.
     /// </remarks>
     private void Push(Step step)
     {
         _done.Add(step);
         _bytes += step.Bytes;
 
-        if (_undone.Count > 0) _undone.Clear();
+        foreach (var gone in _undone) _bytes -= gone.Bytes;
+
+        _undone.Clear();
 
         Trim();
 

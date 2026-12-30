@@ -360,4 +360,53 @@ public class TakeBufferTests
 
         Assert.Equal(new byte[] { 1, 2, 3, 4 }, buffer.Stop());
     }
+
+    /// <summary>Stopping lets the blocks go, down to the last moment the meter reads.</summary>
+    [Fact]
+    public void A_stopped_take_is_not_also_kept_in_blocks()
+    {
+        var buffer = new TakeBuffer();
+
+        buffer.Start();
+        buffer.Add(new byte[TakeBuffer.MonitorBytes * 20]);
+
+        Assert.Equal(TakeBuffer.MonitorBytes * 20, buffer.Stop().Length);
+        Assert.Equal(TakeBuffer.MonitorBytes, buffer.Recent(int.MaxValue, 4).Length);
+    }
+
+    /// <summary>A take that has been written down is let go.</summary>
+    [Fact]
+    public void A_released_take_is_gone()
+    {
+        var buffer = new TakeBuffer();
+
+        buffer.Start();
+        buffer.Add(Block(4096));
+        buffer.Release(buffer.Stop());
+
+        Assert.Empty(buffer.Take);
+    }
+
+    /// <summary>Letting one take go does not touch the one made since.</summary>
+    /// <remarks>
+    /// Writing is done off the recording thread, so a long take can finish being written after a
+    /// short one has been made, and that short one is somebody's only copy.
+    /// </remarks>
+    [Fact]
+    public void Releasing_an_old_take_leaves_the_new_one()
+    {
+        var buffer = new TakeBuffer();
+
+        buffer.Start();
+        buffer.Add(Block(4096));
+        byte[] first = buffer.Stop();
+
+        buffer.Start();
+        buffer.Add(Block(2048, 9));
+        byte[] second = buffer.Stop();
+
+        buffer.Release(first);
+
+        Assert.Same(second, buffer.Take);
+    }
 }

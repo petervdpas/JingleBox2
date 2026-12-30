@@ -44,21 +44,43 @@ public sealed class SampleStore : ISampleStore
     /// <inheritdoc/>
     public void Preload(IEnumerable<TrackerInstrument> instruments)
     {
+        foreach (string path in Named(instruments)) Load(path);
+    }
+
+    /// <summary>Every recording these instruments name, whichever machine each one is on.</summary>
+    /// <param name="instruments">The instruments to ask.</param>
+    private static IEnumerable<string> Named(IEnumerable<TrackerInstrument> instruments)
+    {
         foreach (var instrument in instruments)
         {
             if (instrument.Kit != null)
             {
-                foreach (string path in instrument.Kit.Files) Load(path);
+                foreach (string path in instrument.Kit.Files) yield return path;
                 continue;
             }
 
             if (instrument.Zones != null)
             {
-                foreach (string path in instrument.Zones.Files) Load(path);
+                foreach (string path in instrument.Zones.Files) yield return path;
                 continue;
             }
 
-            if (!instrument.IsSynth) Load(instrument.FilePath);
+            if (!instrument.IsSynth) yield return instrument.FilePath;
+        }
+    }
+
+    /// <inheritdoc/>
+    public void KeepOnly(IEnumerable<TrackerInstrument> instruments)
+    {
+        var wanted = new HashSet<string>(
+            Named(instruments).Where(path => !string.IsNullOrWhiteSpace(path)), StringComparer.Ordinal);
+
+        lock (_lock)
+        {
+            foreach (string path in _samples.Keys.Where(path => !wanted.Contains(path)).ToList())
+                _samples.Remove(path);
+
+            _failed.Clear();
         }
     }
 

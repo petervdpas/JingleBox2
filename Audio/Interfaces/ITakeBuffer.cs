@@ -43,8 +43,21 @@ public interface ITakeBuffer
     /// <returns>The take, or nothing at all where none was being made.</returns>
     byte[] Stop();
 
-    /// <summary>The take from the last <see cref="Stop"/>, until the next <see cref="Reset"/>.</summary>
+    /// <summary>
+    /// The take from the last <see cref="Stop"/>, until it is <see cref="Release"/>d or the next
+    /// <see cref="Reset"/>.
+    /// </summary>
     byte[] Take { get; }
+
+    /// <summary>Lets a take go once it is safely written down.</summary>
+    /// <remarks>
+    /// An hour of stereo is some six hundred megabytes, and it would otherwise stay in memory
+    /// until the next take. Handed the take rather than simply told, because writing one is done
+    /// off the thread that records: by the time it is on disc another take may have been made, and
+    /// that one is not this caller's to throw away.
+    /// </remarks>
+    /// <param name="take">The take that was written, as <see cref="Take"/> gave it.</param>
+    void Release(byte[] take);
 
     /// <summary>Adds a block that has just arrived from the capture.</summary>
     /// <param name="block">The audio, as it arrived.</param>

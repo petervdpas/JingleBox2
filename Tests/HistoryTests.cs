@@ -43,6 +43,46 @@ public class DesignHistoryTests
     }
 
     /// <summary>
+    /// Neither a step undone and written over nor a cancel leaves anything behind in the total.
+    /// </summary>
+    /// <remarks>
+    /// Asked with a machine heavy enough that twenty rounds are past the ceiling, so a total that
+    /// kept what it had thrown away would leave room for one step.
+    /// </remarks>
+    /// <param name="cancelling">Whether each round ends in a cancel rather than an undo.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void What_was_thrown_away_stops_counting(bool cancelling)
+    {
+        var project = Machine();
+        project.Name = new string('x', 1024 * 1024);
+
+        var history = new DesignHistory();
+        history.Opened(project);
+
+        for (int at = 0; at < 20; at++)
+        {
+            project.Version = "2." + at;
+            history.Did(project);
+
+            if (cancelling) history.Cancel(project);
+            else history.Undo(project);
+        }
+
+        for (int at = 0; at < 5; at++)
+        {
+            project.Version = "3." + at;
+            history.Did(project);
+        }
+
+        int back = 0;
+        while (history.Undo(project)) back++;
+
+        Assert.Equal(5, back);
+    }
+
+    /// <summary>
     /// Saving leaves nothing owing, even though saving itself moves the machine.
     /// </summary>
     /// <remarks>

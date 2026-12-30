@@ -44,8 +44,12 @@ public interface ITakeTap
     /// <returns>The take off the bus, or nothing where none was being made.</returns>
     byte[] Stop();
 
-    /// <summary>The take from the last <see cref="Stop"/>.</summary>
+    /// <summary>The take from the last <see cref="Stop"/>, until it is <see cref="Release"/>d.</summary>
     byte[] Take { get; }
+
+    /// <summary>Lets a take go once it is safely written down, on <see cref="ITakeBuffer.Release"/>'s terms.</summary>
+    /// <param name="take">The take, as <see cref="Take"/> gave it.</param>
+    void Release(byte[] take);
 
     /// <summary>Frames a second what was kept is at, which is the bus's own rate.</summary>
     int Rate { get; }

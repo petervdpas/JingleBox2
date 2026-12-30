@@ -132,6 +132,7 @@ public sealed class DesignHistory
 
             _done.Clear();
             _undone.Clear();
+            _bytes = 0;
             _now = _saved;
 
             Log.Write(LogArea.Machines, () => "design: threw away the changes to " + project.Name);
@@ -187,20 +188,26 @@ public sealed class DesignHistory
         if (said == _now) return;
 
         _done.Add(_now);
-        _bytes += _now.Length;
+        _bytes += Weight(_now);
 
         _now = said;
 
-        if (_undone.Count > 0) _undone.Clear();
+        foreach (string gone in _undone) _bytes -= Weight(gone);
+
+        _undone.Clear();
 
         while (_done.Count > MostSteps || (_bytes > MostBytes && _done.Count > 1))
         {
-            _bytes -= _done[0].Length;
+            _bytes -= Weight(_done[0]);
             _done.RemoveAt(0);
         }
 
         Changed?.Invoke();
     }
+
+    /// <summary>What one step comes to in memory, at two bytes a character.</summary>
+    /// <param name="step">The step, as it was written down.</param>
+    private static long Weight(string step) => step.Length * (long)sizeof(char);
 
     /// <summary>Takes the last change back, into the project it was made on.</summary>
     public bool Undo(IDesignProject? project) => Walk(_done, _undone, project, "undid");
@@ -227,10 +234,10 @@ public sealed class DesignHistory
 
         string wanted = from[^1];
         from.RemoveAt(from.Count - 1);
-        _bytes -= wanted.Length;
+        _bytes -= Weight(wanted);
 
         onto.Add(_now);
-        _bytes += _now.Length;
+        _bytes += Weight(_now);
 
         _walking = true;
 

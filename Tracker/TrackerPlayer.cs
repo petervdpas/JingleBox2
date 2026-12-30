@@ -684,12 +684,23 @@ public sealed class TrackerPlayer : ITrackerPlayer
     /// last song was at, or the default if there has not been one, until somebody happened to
     /// type in the tempo box: a song opened at sixty would play its plugins at a hundred and
     /// twenty and nothing on the screen would say why.
+    ///
+    /// Recordings only the last song played are let go of here, and only where the song really is
+    /// another one: see <see cref="ISampleStore.KeepOnly"/>.
     /// </remarks>
     public void Use(Song song)
     {
         if (song is null) return;
 
-        lock (_lock) _song = song;
+        bool another;
+
+        lock (_lock)
+        {
+            another = !ReferenceEquals(_song, song);
+            _song = song;
+        }
+
+        if (another) _samples.KeepOnly(song.Instruments);
 
         SongClock.Tempo(song.Timing.ClampedBpm);
     }

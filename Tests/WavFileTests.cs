@@ -276,4 +276,21 @@ public class WavFileTests : IDisposable
         Assert.False(new WavStored(WavStored.Float, 32).IsOurs);
         Assert.False(new WavStored(WavStored.Extensible, 16).IsOurs);
     }
+
+    /// <summary>Reading a recording holds it once, not once as bytes and again as samples.</summary>
+    [Fact]
+    public void Reading_our_own_file_allocates_the_audio_once()
+    {
+        string path = At("long.wav");
+        var samples = new short[4_000_000];
+
+        _wav.Write(path, samples, 48000, 2);
+        _wav.Read(path);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        _wav.Read(path);
+        long took = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.InRange(took, 8_000_000, 9_000_000);
+    }
 }

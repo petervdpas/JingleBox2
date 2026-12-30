@@ -104,6 +104,15 @@ public sealed class TakeBuffer : ITakeBuffer
     public byte[] Take { get { lock (_lock) return _take; } }
 
     /// <inheritdoc/>
+    public void Release(byte[] take)
+    {
+        lock (_lock)
+        {
+            if (ReferenceEquals(_take, take)) _take = Array.Empty<byte>();
+        }
+    }
+
+    /// <inheritdoc/>
     public void Reset()
     {
         lock (_lock)
@@ -130,6 +139,11 @@ public sealed class TakeBuffer : ITakeBuffer
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// The blocks the take was lifted out of are let go in the same breath, down to the last
+    /// moment the meter reads. Waiting for the next block to do it would keep the whole take twice
+    /// for as long as none arrives, which is until the next take where the input has been closed.
+    /// </remarks>
     public byte[] Stop()
     {
         lock (_lock)
@@ -138,6 +152,8 @@ public sealed class TakeBuffer : ITakeBuffer
 
             _recording = false;
             _take = ReadLocked(_held > Most ? Most : (int)_held, fromTheEnd: false);
+
+            TrimLocked();
 
             return _take;
         }

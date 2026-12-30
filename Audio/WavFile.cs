@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using JingleBox2.Audio.Interfaces;
 using JingleBox2.Audio.Records;
@@ -55,12 +56,26 @@ public sealed class WavFile : IWavFile
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// A file already in the shape this application keeps is read straight into the samples, so a
+    /// long recording is in memory once while it is read rather than twice.
+    /// </remarks>
     public (short[] Samples, WavInfo Info) Read(string filePath)
     {
         using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read);
         using var reader = new BinaryReader(fs);
 
         var info = ReadHeader(fs, reader, out int dataSize, out var stored);
+
+        if (stored.IsOurs && dataSize >= 0)
+        {
+            var samples = new short[dataSize / BytesPerSample];
+
+            fs.ReadExactly(MemoryMarshal.AsBytes(samples.AsSpan()));
+
+            return (samples, info);
+        }
+
         byte[] raw = reader.ReadBytes(dataSize);
 
         return (ToShorts(raw, stored), info);
@@ -84,13 +99,6 @@ public sealed class WavFile : IWavFile
     {
         int bytes = stored.Bytes;
         int count = bytes <= 0 ? 0 : raw.Length / bytes;
-
-        if (stored.IsOurs)
-        {
-            var already = new short[count];
-            Buffer.BlockCopy(raw, 0, already, 0, count * BytesPerSample);
-            return already;
-        }
 
         var samples = new short[count];
 
@@ -121,15 +129,19 @@ public sealed class WavFile : IWavFile
         double.IsNaN(value) ? (short)0 : (short)Math.Clamp(value * short.MaxValue, short.MinValue, short.MaxValue);
 
     /// <inheritdoc/>
-    public void Write(string filePath, short[] samples, int sampleRate, int channels)
-    {
-        byte[] pcmData = new byte[samples.Length * BytesPerSample];
-        Buffer.BlockCopy(samples, 0, pcmData, 0, pcmData.Length);
-        Write(filePath, pcmData, sampleRate, channels);
-    }
+    public void Write(string filePath, short[] samples, int sampleRate, int channels) =>
+        WriteWhole(filePath, MemoryMarshal.AsBytes(samples.AsSpan()), sampleRate, channels);
 
     /// <inheritdoc/>
-    public void Write(string filePath, byte[] pcmData, int sampleRate, int channels)
+    public void Write(string filePath, byte[] pcmData, int sampleRate, int channels) =>
+        WriteWhole(filePath, pcmData, sampleRate, channels);
+
+    /// <summary>Writes the header and the audio after it, from wherever the audio already is.</summary>
+    /// <param name="filePath">Where to write it.</param>
+    /// <param name="pcmData">The audio, as the bytes the file holds.</param>
+    /// <param name="sampleRate">Frames a second.</param>
+    /// <param name="channels">How many samples make one frame.</param>
+    private void WriteWhole(string filePath, ReadOnlySpan<byte> pcmData, int sampleRate, int channels)
     {
         using var fs = new FileStream(filePath, FileMode.Create);
         using var writer = new BinaryWriter(fs);
