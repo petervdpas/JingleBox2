@@ -86,6 +86,7 @@ public sealed partial class PluginInstrumentViewModel : ObservableObject
     /// say. Left out, the ordinary one.
     /// </param>
     /// <param name="features">Whether the chain readings are switched on. Left out, they are.</param>
+    /// <param name="readings">Whether there are readings to show: not for a recording on an audio track, whose blocks have settings of their own.</param>
     public PluginInstrumentViewModel(
         TrackerInstrument instrument,
         Func<IPluginInstrument?> live,
@@ -94,8 +95,10 @@ public sealed partial class PluginInstrumentViewModel : ObservableObject
         Func<TrackInstrumentPanel>? designer = null,
         Action? remove = null,
         SoundDevices.SoundMachines.Interfaces.IMissingSoundMachines? missing = null,
-        Config.Interfaces.IFeatures? features = null)
+        Config.Interfaces.IFeatures? features = null,
+        bool readings = true)
     {
+        _readings = readings;
         _features = features;
         _machines = machines;
         _missing = missing ?? new SoundDevices.SoundMachines.MissingSoundMachines();
@@ -105,6 +108,9 @@ public sealed partial class PluginInstrumentViewModel : ObservableObject
         _designer = designer;
         _remove = remove;
     }
+
+    /// <summary>Whether there are readings to show.</summary>
+    private readonly bool _readings;
 
     /// <summary>Whether the chain readings are switched on, or nothing for on.</summary>
     private readonly Config.Interfaces.IFeatures? _features;
@@ -230,7 +236,7 @@ public sealed partial class PluginInstrumentViewModel : ObservableObject
     /// through the plugin. Its block says the plugin's name instead.
     /// </remarks>
     public System.Collections.Generic.IReadOnlyList<ControlReading> Summary =>
-        _features?.IsOn(Config.Enums.Feature.ChainReadings) != false
+        _readings && _features?.IsOn(Config.Enums.Feature.ChainReadings) != false
             ? _summary ??= Pick()
             : System.Array.Empty<ControlReading>();
 

@@ -385,6 +385,7 @@
                                  Pattern="{Binding CurrentPattern}"
                                  Before="{Binding PatternBefore}"
                                  After="{Binding PatternAfter}"
+                                 RecordingNames="{Binding RecordingNames}"
                                  EditCursor="{Binding Cursor, Mode=TwoWay}"
                                  LinesPerBeat="{Binding LinesPerBeat}"
                                  Selection="{Binding Selection, Mode=TwoWay}">

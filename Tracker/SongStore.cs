@@ -73,6 +73,9 @@ public sealed class SongStore : ISongStore
     /// <remarks>Shared rather than one apiece: it holds nothing of its own.</remarks>
     private static readonly ISampleUsers Usage = new SampleUsers();
 
+    /// <summary>Which instrument each audio block of a song plays.</summary>
+    private static readonly IBlockInstruments Recorded = new BlockInstruments();
+
     /// <summary>What the volume column means, and how a song written on the old scale is read.</summary>
     /// <remarks>Shared rather than one apiece: it holds nothing of its own.</remarks>
     private static readonly IVolumeScale Volumes = new VolumeScale();
@@ -383,12 +386,13 @@ public sealed class SongStore : ISongStore
     }
 
     /// <summary>
-    /// What a song's audio blocks play, as an instrument apiece named after its track, so a
-    /// question about who plays a recording has one kind of answer.
+    /// What a song's audio blocks play that none of its instruments does, as an instrument apiece
+    /// named after its track, so a question about who plays a recording has one kind of answer.
     /// </summary>
+    /// <remarks>Only a song that names no instrument for its blocks has any.</remarks>
     private static IEnumerable<TrackerInstrument> OnAudioTracks(SongDocument document) => document.Patterns
         .SelectMany(pattern => pattern.Audio ?? new List<AudioDocument>())
-        .Where(entry => entry.Plays is not null)
+        .Where(entry => entry.Plays is { } plays && !document.Instruments.Any(one => one.Id.Length > 0 && one.Id == plays.Instrument))
         .Select(entry => (entry.Track, File: Portable.Unpack(entry.Plays!.File))).Distinct()
         .Select(one => new TrackerInstrument
         {
@@ -663,6 +667,7 @@ public sealed class SongStore : ISongStore
             arrived = Carried.Read(container, song);
 
             song.Normalize();
+            Recorded.Agree(song);
 
             Travelled(song);
 

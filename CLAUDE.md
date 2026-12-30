@@ -86,6 +86,12 @@ dotnet publish -c Release -r linux-x64  # Publish for Linux
   what makes a block over a pattern's end one sound. `IAudioTracks` starts an `AudioVoice` from
   whatever line the clock is on, and leaves one that is still right alone, so a split or a change of
   tempo is not heard. `IWavePictures` reads the waveforms off the drawing thread
+- **A recording on an audio track is an instrument of the song.** `AudioClip.Instrument` is that
+  instrument's id, never its number, and `IBlockInstruments` keeps the two agreeing: one instrument to
+  a recording, added where there is none, and the instrument deciding which file its blocks play. It
+  is asked as a song is loaded, after `Arrange`, after a pattern edit and after an instrument edit, and
+  never halfway through an `Arrange`. The file stays in the clip, so a build that knows no instrument
+  for a block still plays it. The instrument's own settings are for notes and reach no block
 - `AudioClip.Line` is what fits a block to the tempo: so many seconds of the recording in every
   line, nought for its own speed. `AudioClip.PerLine` is the one answer to how much goes by in a
   line, and everything that places a recording asks it. `ITempoFinder` finds the recording's tempo.

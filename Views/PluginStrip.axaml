@@ -468,7 +468,7 @@
         </Button>
 
         <TextBlock Classes="cardHint" VerticalAlignment="Center"
-                   IsVisible="{Binding IsEmpty}"
+                   IsVisible="{Binding !Count}"
                    Text="{Binding Nothing}" />
 
         <TextBlock Classes="cardHint" VerticalAlignment="Center" Text="{Binding Status}" />

@@ -234,6 +234,7 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
     partial void OnCursorChanged(PatternCursor value)
     {
         _cursorTrack = value.Track;
+        _shownRecording = "";
 
         FollowCursorTrack();
     }
@@ -559,6 +560,7 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
         _player.Loop = Song.Looping;
 
         OnPropertyChanged(nameof(Bpm));
+        TempoShown();
         OnPropertyChanged(nameof(LinesPerBeat));
         OnPropertyChanged(nameof(LoopPlayback));
         OnPropertyChanged(nameof(PlayMode));
@@ -668,7 +670,12 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
     private void FollowCursorTrack()
     {
         int track = Cursor.Track;
-        if (track == _effectTrack && TrackEffect.Target != null) return;
+        if (track == _effectTrack && TrackEffect.Target != null)
+        {
+            if (Song.IsAudio(track)) ShowsRecording(track);
+
+            return;
+        }
 
         _effectTrack = track;
 
@@ -688,6 +695,93 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
         if (ShowsLanes) Lanes?.Show(track);
     }
 
+    /// <summary>Which instrument each audio block of the song plays.</summary>
+    private readonly IBlockInstruments _recorded = new BlockInstruments();
+
+    /// <summary>The instrument of the audio block another page has picked, by its id, until the cursor moves.</summary>
+    private string _shownRecording = "";
+
+    /// <summary>What the audio blocks are called on the pattern, by the id of their instrument.</summary>
+    [ObservableProperty] private IReadOnlyDictionary<string, string> recordingNames = new Dictionary<string, string>();
+
+    /// <summary>
+    /// The instrument a track plays where the cursor is: the one the track is on, and on an audio
+    /// track the recording of the block the cursor is in or last passed.
+    /// </summary>
+    /// <param name="track">The track, counted from nought.</param>
+    /// <returns>Its number, or <see cref="TrackerCell.NoInstrument"/>.</returns>
+    private int PlayedOn(int track)
+    {
+        if (!Song.IsAudio(track)) return Song.GetTrackInstrument(track);
+
+        if (track == Cursor.Track && _shownRecording.Length > 0
+            && Song.Instruments.FindIndex(one => one.Id == _shownRecording) is >= 0 and var shown) return shown;
+
+        return _recorded.Of(Song, _recorded.At(Song, CurrentPattern, track, Cursor.Line)?.Audio);
+    }
+
+    /// <summary>The song's instrument an audio block plays, or nothing where it names none.</summary>
+    /// <param name="clip">What the block plays.</param>
+    public TrackerInstrument? RecordingOf(AudioClip clip) => Song.InstrumentAt(_recorded.Of(Song, clip));
+
+    /// <summary>Shows one recording of the cursor's audio track, for a page on which a block is picked.</summary>
+    /// <param name="clip">What the block plays, or nothing to go by the cursor again.</param>
+    public void ShowRecording(AudioClip? clip)
+    {
+        string wanted = clip?.Instrument ?? "";
+
+        if (wanted == _shownRecording || !Song.IsAudio(Cursor.Track)) return;
+
+        _shownRecording = wanted;
+        ShowsRecording(Cursor.Track);
+    }
+
+    /// <summary>Puts the recording an audio track is at in front of its chain, in the list and on the status line.</summary>
+    private void ShowsRecording(int track)
+    {
+        var box = InstrumentBoxFor(track);
+
+        if (!ReferenceEquals(box, TrackEffect.Instrument)) TrackEffect.Instrument = box;
+
+        LightInstrument();
+        OnPropertyChanged(nameof(Context));
+    }
+
+    /// <summary>Whether the blocks are being moved about, when they are not to be looked at half done.</summary>
+    private bool _arranging;
+
+    /// <summary>
+    /// Makes the instruments and the audio blocks say the same after either was changed, and shows it.
+    /// </summary>
+    /// <remarks>Nothing at all in a song with no audio track, which is asked after every edit of a pattern.</remarks>
+    private void RecordingsMoved()
+    {
+        if (_arranging || !Song.Mix.Any(strip => strip.IsAudio)) return;
+
+        _recorded.Agree(Song, OnShelf);
+
+        if (Instruments.Count != Song.Instruments.Count
+            || Instruments.Any(row => row.Track != _recorded.TrackOf(Song, row.Index))) SyncInstruments();
+
+        if (Song.IsAudio(Cursor.Track)) FollowCursorTrack();
+    }
+
+    /// <summary>What a recording is called on the shelf, or nothing where it is not on it.</summary>
+    private string? OnShelf(string file) =>
+        _recordings.FirstOrDefault(take => _paths.Same(_paths.Full(take.FilePath), _paths.Full(file)))?.Name;
+
+    /// <summary>Says again what the audio blocks are called, where that is another thing than it was.</summary>
+    private void NameRecordings()
+    {
+        var names = new Dictionary<string, string>();
+
+        foreach (var row in Instruments)
+            if (row.Instrument is { Kind: TrackerInstrumentKind.Sample, Id.Length: > 0 } one) names.TryAdd(one.Id, row.Number + " " + one.Name);
+
+        if (names.Count != RecordingNames.Count || names.Any(one => RecordingNames.GetValueOrDefault(one.Key) != one.Value))
+            RecordingNames = names;
+    }
+
     /// <summary>
     /// Lights the row for whatever the track being worked on plays, and no other.
     /// </summary>
@@ -698,7 +792,7 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
     /// </remarks>
     private void LightInstrument()
     {
-        int playing = Song.GetTrackInstrument(Cursor.Track);
+        int playing = PlayedOn(Cursor.Track);
 
         foreach (var slot in Instruments) slot.UnderCursor = slot.Index == playing;
     }
@@ -815,7 +909,9 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
     /// </remarks>
     private PluginInstrumentViewModel? InstrumentBoxFor(int track)
     {
-        var instrument = Song.InstrumentAt(Song.GetTrackInstrument(track));
+        var instrument = Song.InstrumentAt(PlayedOn(track));
+
+        if (instrument != null && Song.IsAudio(track)) return RecordingBoxFor(track, instrument);
 
         if (instrument == null)
         {
@@ -848,6 +944,31 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
         return box;
     }
 
+    /// <summary>The box for a recording on an audio track, one to a recording.</summary>
+    /// <remarks>
+    /// By the instrument and not by the track, since the track shows another one as the cursor goes
+    /// down it and a window open over one of them stays open. Taking it off is not offered: the
+    /// blocks are what puts it there.
+    /// </remarks>
+    private PluginInstrumentViewModel RecordingBoxFor(int track, TrackerInstrument instrument)
+    {
+        foreach (var gone in _recordingBoxes.Keys.Where(one => !Song.Instruments.Contains(one)).ToList())
+            if (_recordingBoxes.Remove(gone, out var old)) old.Discard();
+
+        if (_recordingBoxes.TryGetValue(instrument, out var box)) return box;
+
+        return _recordingBoxes[instrument] = new PluginInstrumentViewModel(
+            instrument, () => null, _machines, InstrumentEdited,
+            () => new TrackInstrumentPanel(track, instrument, _machines, this, InstrumentEdited, _waveforms, this, _rack, _recordings, MidiKeys)
+            {
+                Waves = Waves
+            },
+            readings: false);
+    }
+
+    /// <summary>The boxes of the recordings on audio tracks.</summary>
+    private readonly Dictionary<TrackerInstrument, PluginInstrumentViewModel> _recordingBoxes = new();
+
     /// <summary>
     /// Where a sample instrument's waveform is drawn from, for a designer opened on a track.
     /// Null draws nothing rather than failing, which is a flat line instead of a crash.
@@ -863,9 +984,10 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
     /// </summary>
     private void CloseInstrumentBoxes()
     {
-        foreach (var box in _instrumentBoxes.Values) Views.PluginWindow.CloseFor(box);
+        foreach (var box in _instrumentBoxes.Values.Concat(_recordingBoxes.Values)) Views.PluginWindow.CloseFor(box);
 
         _instrumentBoxes.Clear();
+        _recordingBoxes.Clear();
 
         TrackEffect.Instrument = null;
     }
@@ -1994,8 +2116,13 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
     {
         if (Song.InstrumentAt(instrument) == null) return;
 
-        int track = Song.GetInstrumentTrack(instrument);
-        if (track >= 0) PickTrack(track);
+        int track = _recorded.TrackOf(Song, instrument);
+        if (track < 0) return;
+
+        PickTrack(track);
+
+        if (Song.IsAudio(track) && CurrentPattern?.Blocks.Where(block => block.Track == track && _recorded.Of(Song, block.Audio) == instrument)
+                .Select(block => (int?)block.Line).Min() is { } line) Cursor = Cursor with { Line = line };
     }
 
     /// <inheritdoc/>
@@ -2643,6 +2770,7 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
     {
         MarkDirty("the pattern");
         LanesCounted();
+        RecordingsMoved();
     }
 
     /// <summary>
@@ -2929,8 +3057,8 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
             string line = "line " + Cursor.Line.ToString("00", CultureInfo.InvariantCulture);
             string track = CursorTrackLabel;
 
-            var playing = Song.InstrumentAt(Song.GetTrackInstrument(Cursor.Track));
-            string sound = playing == null ? "no instrument" : playing.Name;
+            var playing = Song.InstrumentAt(PlayedOn(Cursor.Track));
+            string sound = playing?.Name ?? (Song.IsAudio(Cursor.Track) ? "no recording" : "no instrument");
 
             return song + "  ·  " + line + "  ·  " + track + "  ·  " + sound;
         }
@@ -3870,7 +3998,18 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
         if (!gathered) History.Settle();
         Changing(what);
 
-        edit(Song);
+        _arranging = true;
+
+        try
+        {
+            edit(Song);
+        }
+        finally
+        {
+            _arranging = false;
+        }
+
+        RecordingsMoved();
 
         RefreshOrder();
         OnPropertyChanged(nameof(ColumnsHere));
@@ -5416,6 +5555,9 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
         bool confirmed = await ConfirmDialog.AskAsync(
             "Remove from song",
             $"Take '{instrument.Name}' out of this song? Cells that used it lose their instrument, "
+                + (Song.Patterns.Any(pattern => pattern.Blocks.Any(block => _recorded.Of(Song, block.Audio) == index))
+                    ? "its blocks on the audio tracks go with it, "
+                    : "")
                 + "and the rest are renumbered. The instrument stays in the rack.",
             "Remove");
 
@@ -5426,6 +5568,7 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
         if (!Song.RemoveInstrumentAt(index)) return;
 
         SyncInstruments();
+        PointEffectSlot();
         MarkDirty("taking an instrument out");
         SelectedInstrument = Math.Clamp(index, 0, Math.Max(0, Song.Instruments.Count - 1));
         Status = $"Removed '{instrument.Name}' from the song. It is still in the rack.";
@@ -5912,6 +6055,8 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
 
         slot.Instrument.Name = wanted;
         slot.Refresh();
+        NameRecordings();
+        OnPropertyChanged(nameof(Context));
 
         MarkDirty("renaming an instrument");
 
@@ -5929,6 +6074,9 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
     public void InstrumentEdited()
     {
         foreach (var slot in Instruments) slot.Refresh();
+
+        RecordingsMoved();
+        NameRecordings();
 
         MarkDirty("an instrument's own settings");
     }
@@ -5950,12 +6098,13 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
             Instruments.Add(new InstrumentSlot(
                 i,
                 Song.Instruments[i],
-                Song.GetInstrumentTrack(i),
+                _recorded.TrackOf(Song, i),
                 _machines.Has(Song.Instruments[i].Kind)));
 
         SelectedInstrument = Math.Clamp(selected, 0, Math.Max(0, Instruments.Count - 1));
 
         LightInstrument();
+        NameRecordings();
 
         OnPropertyChanged(nameof(HasInstruments));
     }

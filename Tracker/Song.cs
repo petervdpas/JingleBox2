@@ -908,11 +908,19 @@ public sealed class Song
     /// </summary>
     /// <remarks>
     /// The track defaults point at instruments by index too, so they are renumbered alongside
-    /// the cells. A track that held the one being removed is left holding nothing.
+    /// the cells. A track that held the one being removed is left holding nothing, and the audio
+    /// blocks that play it go with it, since they are that recording and nothing else.
     /// </remarks>
     public bool RemoveInstrumentAt(int index)
     {
         if (index < 0 || index >= Instruments.Count) return false;
+
+        string id = Instruments[index].Id;
+
+        if (id.Length > 0)
+            foreach (var pattern in Patterns)
+                foreach (var block in pattern.Blocks)
+                    if (block.Audio?.Instrument == id) pattern.CutBlocks(block.Track, block.Line, block.End);
 
         Instruments.RemoveAt(index);
 
@@ -925,15 +933,16 @@ public sealed class Song
         foreach (var pattern in Patterns)
             for (int line = 0; line < pattern.Lines; line++)
                 for (int track = 0; track < pattern.TrackCount; track++)
-                {
-                    var cell = pattern[line, track];
-                    if (cell.Instrument == TrackerCell.NoInstrument) continue;
+                    for (int column = 0; column < pattern.ColumnsOn(track); column++)
+                    {
+                        var cell = pattern[line, track, column];
+                        if (cell.Instrument == TrackerCell.NoInstrument) continue;
 
-                    if (cell.Instrument == index)
-                        pattern[line, track] = cell with { Instrument = TrackerCell.NoInstrument };
-                    else if (cell.Instrument > index)
-                        pattern[line, track] = cell with { Instrument = cell.Instrument - 1 };
-                }
+                        if (cell.Instrument == index)
+                            pattern[line, track, column] = cell with { Instrument = TrackerCell.NoInstrument };
+                        else if (cell.Instrument > index)
+                            pattern[line, track, column] = cell with { Instrument = cell.Instrument - 1 };
+                    }
 
         return true;
     }
@@ -955,14 +964,15 @@ public sealed class Song
             if (track < 0 || track >= pattern.TrackCount) continue;
 
             for (int line = 0; line < pattern.Lines; line++)
-            {
-                var cell = pattern[line, track];
+                for (int column = 0; column < pattern.ColumnsOn(track); column++)
+                {
+                    var cell = pattern[line, track, column];
 
-                if (cell.Instrument == TrackerCell.NoInstrument) continue;
-                if (cell.Instrument == instrument) continue;
+                    if (cell.Instrument == TrackerCell.NoInstrument) continue;
+                    if (cell.Instrument == instrument) continue;
 
-                count++;
-            }
+                    count++;
+                }
         }
 
         return count;
@@ -994,15 +1004,16 @@ public sealed class Song
             if (track < 0 || track >= pattern.TrackCount) continue;
 
             for (int line = 0; line < pattern.Lines; line++)
-            {
-                var cell = pattern[line, track];
+                for (int column = 0; column < pattern.ColumnsOn(track); column++)
+                {
+                    var cell = pattern[line, track, column];
 
-                if (cell.Instrument == TrackerCell.NoInstrument) continue;
-                if (cell.Instrument == instrument) continue;
+                    if (cell.Instrument == TrackerCell.NoInstrument) continue;
+                    if (cell.Instrument == instrument) continue;
 
-                pattern[line, track] = cell with { Instrument = instrument };
-                changed++;
-            }
+                    pattern[line, track, column] = cell with { Instrument = instrument };
+                    changed++;
+                }
         }
 
         return changed;

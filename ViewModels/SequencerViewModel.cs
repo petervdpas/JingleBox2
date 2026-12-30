@@ -413,6 +413,8 @@ public sealed partial class SequencerViewModel : ObservableObject
             : Blocks.FirstOrDefault(one => one.Block.Track == Track && Picked.Contains(one.Block))
               ?? Blocks.FirstOrDefault(one => one.Block.Track == Track && Marker >= one.Block.Start && Marker < one.Block.End);
 
+        if (IsShown && IsAudio) Tracker.ShowRecording(Clip?.Audio?.Clip);
+
         int start = song.LineOf(Slot, 0);
 
         Open = Picked.Where(block => block.Track == Track && block.Start < start + Lines && block.End > start)
@@ -482,7 +484,8 @@ public sealed partial class SequencerViewModel : ObservableObject
     private LaneBlock Drawn(Song song, AudioBlock one)
     {
         string file = _paths.Full(one.Clip.File);
-        string name = Tracker.Shelf.FirstOrDefault(take => _paths.Same(_paths.Full(take.FilePath), file))?.Name
+        string name = Tracker.RecordingOf(one.Clip)?.Name
+                      ?? Tracker.Shelf.FirstOrDefault(take => _paths.Same(_paths.Full(take.FilePath), file))?.Name
                       ?? System.IO.Path.GetFileNameWithoutExtension(file);
 
         return new LaneBlock(one.Block, Array.Empty<RollNote>(),

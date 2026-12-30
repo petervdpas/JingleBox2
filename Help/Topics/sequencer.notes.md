@@ -105,7 +105,12 @@ beat get the song's own tempo, so they sound as they did and follow from there.
 It works best on a loop that starts on the beat. The further the two tempos are apart, the more
 you can hear of it, in held notes and voices before drums.
 
-On TRACKER the track shows the recording's name on the line where the block starts, and takes
+The recording is an instrument of the song as well: it is in the list on TRACKER with a number,
+once however many blocks play it. Type notes with that number on a track for notes and they play
+it too. Put another recording in the instrument and its blocks play that one. What you set on the
+instrument is for those notes; level, pitch and fades of a block stay the block's own.
+
+On TRACKER the track shows that number and the name on the line where the block starts, and takes
 no notes. Its level, effects, mute and solo are on MIXER like those of every other track.
 Packing a song puts these recordings in with it.
 

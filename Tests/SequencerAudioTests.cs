@@ -278,4 +278,76 @@ public class SequencerAudioTests
         Assert.False(page.ClipFits);
         Assert.Contains("not been read", _tracker.Status);
     }
+
+    /// <summary>A recording put down is a row of the song's instruments, named on every page, and one undo takes both away.</summary>
+    [Fact]
+    public void A_recording_is_an_instrument_of_the_song()
+    {
+        int before = _tracker.Instruments.Count;
+
+        _page.PutRecording(_audio, _take, 16);
+        _page.PutRecording(_audio, _take, 40);
+        _tracker.SetCursor(_tracker.Cursor with { Track = _audio, Line = 20 });
+
+        var row = _tracker.Instruments[^1];
+        Assert.Equal(before + 1, _tracker.Instruments.Count);
+        Assert.Equal(("Voice", _audio, true), (row.Name, row.Track, row.UnderCursor));
+        Assert.Equal(row.Number + " Voice", _tracker.RecordingNames[row.Instrument.Id]);
+        Assert.EndsWith("Voice", _tracker.Context);
+        Assert.Equal("Voice", _tracker.TrackEffect.Instrument?.Name);
+        Assert.False(_tracker.TrackEffect.Instrument!.CanRemove);
+        Assert.Same(_tracker.TrackEffect.Instrument, _tracker.TrackEffect.Instrument);
+
+        ((IShortcutContext)_tracker).Do(ShortcutAction.Undo);
+        ((IShortcutContext)_tracker).Do(ShortcutAction.Undo);
+
+        Assert.Equal(before, _tracker.Instruments.Count);
+        Assert.Null(_tracker.TrackEffect.Instrument);
+        Assert.EndsWith("no recording", _tracker.Context);
+    }
+
+    /// <summary>The list, the chain and the status line follow the cursor from one recording to the next.</summary>
+    [Fact]
+    public void Two_recordings_on_one_track()
+    {
+        var other = new Recording { Id = "2", FilePath = "/takes/whip.wav", Name = "Whip", DurationMs = 500 };
+        _page.PutRecording(_audio, _take, 0);
+        _page.PutRecording(_audio, other, 32);
+
+        _tracker.SetCursor(_tracker.Cursor with { Track = _audio, Line = 4 });
+        var voice = _tracker.TrackEffect.Instrument;
+        Assert.Equal("Voice", voice?.Name);
+
+        _tracker.SetCursor(_tracker.Cursor with { Line = 33 });
+        Assert.Equal("whip", _tracker.TrackEffect.Instrument?.Name);
+        Assert.Equal("whip", Assert.Single(_tracker.Instruments, row => row.UnderCursor).Name);
+
+        _tracker.PickInstrument(_tracker.Instruments.Single(row => row.Name == "Voice").Index);
+        Assert.Equal(0, _tracker.Cursor.Line);
+        Assert.Same(voice, _tracker.TrackEffect.Instrument);
+    }
+
+    /// <summary>Emptying the track leaves the instrument in the song, on no track.</summary>
+    [Fact]
+    public void Without_blocks_it_stays_in_the_list()
+    {
+        _page.PutRecording(_audio, _take, 0);
+        _page.DeleteBlocks();
+
+        Assert.Equal(("Voice", false), (_tracker.Instruments[^1].Name, _tracker.Instruments[^1].HasTrack));
+    }
+
+    /// <summary>The tempo in the bar is read again when an undo puts the song's own back.</summary>
+    [Fact]
+    public void The_bar_reads_the_tempo_again()
+    {
+        _tracker.Bpm = 102;
+
+        bool told = false;
+        _tracker.PropertyChanged += (_, e) => told |= e.PropertyName == nameof(TrackerViewModel.ShownBpm);
+        ((IShortcutContext)_tracker).Do(ShortcutAction.Undo);
+
+        Assert.True(told);
+        Assert.Equal(120, _tracker.ShownBpm, 3);
+    }
 }

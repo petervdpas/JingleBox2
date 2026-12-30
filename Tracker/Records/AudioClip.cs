@@ -21,8 +21,9 @@ namespace JingleBox2.Tracker.Records;
 /// <param name="FadeIn">How long it takes to come up at the start of the block, in seconds.</param>
 /// <param name="FadeOut">How long it takes to go down at the end of it, in seconds.</param>
 /// <param name="Line">How much of the recording goes in one line, in seconds, or nought for one at its own speed.</param>
+/// <param name="Instrument">The id of the song's instrument that is this recording: see <see cref="Interfaces.IBlockInstruments"/>.</param>
 public sealed record AudioClip(string File, double Skip = 0, int Lead = 0, double Gain = 1, double Semitones = 0,
-    double FadeIn = 0, double FadeOut = 0, double Line = 0)
+    double FadeIn = 0, double FadeOut = 0, double Line = 0, string Instrument = "")
 {
     /// <summary>The loudest a block can be made, which is six decibels up, as far as a fader and a note together go.</summary>
     public const double MaxGain = 2;
@@ -68,6 +69,7 @@ public sealed record AudioClip(string File, double Skip = 0, int Lead = 0, doubl
     /// <summary>The same with every number held to what it can be.</summary>
     public AudioClip Clamped() => this with
     {
+        Instrument = Instrument ?? "",
         Skip = double.IsFinite(Skip) ? Math.Max(0, Skip) : 0,
         Lead = Math.Max(0, Lead),
         Gain = double.IsFinite(Gain) ? Math.Clamp(Gain, 0, MaxGain) : 1,

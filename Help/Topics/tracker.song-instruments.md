@@ -8,6 +8,10 @@ one track only: to use the same sound twice, add it twice.
 
 Clicking an instrument in the list puts the cursor on the track it plays.
 
+A recording you put on an audio track in SEQUENCER is in this list too, with the audio track's
+badge. Any track for notes can play it by its number. Taking it out of the song takes its blocks
+out as well.
+
 "+ Add" puts the picked instrument in the song and on the track the cursor is in. Where
 that track already plays something you are asked first: yes puts the new one on it and
 leaves the old one in the list, no adds the new one to the list and leaves the track alone.

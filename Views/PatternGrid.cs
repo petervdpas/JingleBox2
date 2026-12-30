@@ -99,6 +99,10 @@ public sealed class PatternGrid : ThemedControl
     public static readonly StyledProperty<Pattern?> BeforeProperty =
         AvaloniaProperty.Register<PatternGrid, Pattern?>(nameof(Before));
 
+    /// <summary>What the audio blocks are called, by the id of the instrument they play.</summary>
+    public static readonly StyledProperty<IReadOnlyDictionary<string, string>?> RecordingNamesProperty =
+        AvaloniaProperty.Register<PatternGrid, IReadOnlyDictionary<string, string>?>(nameof(RecordingNames));
+
     /// <summary>The one after it, drawn dimmed below the last line.</summary>
     public static readonly StyledProperty<Pattern?> AfterProperty =
         AvaloniaProperty.Register<PatternGrid, Pattern?>(nameof(After));
@@ -132,10 +136,17 @@ public sealed class PatternGrid : ThemedControl
     {
         AffectsRender<PatternGrid>(PatternProperty,
             LinesPerBeatProperty, RowHeightProperty, RowPixelsProperty, DropTargetTrackProperty,
-            BeforeProperty, AfterProperty, HalfViewProperty, SelectionProperty);
+            BeforeProperty, AfterProperty, HalfViewProperty, SelectionProperty, RecordingNamesProperty);
         AffectsMeasure<PatternGrid>(PatternProperty, RowHeightProperty, RowPixelsProperty,
             BeforeProperty, AfterProperty, HalfViewProperty);
         FocusableProperty.OverrideDefaultValue<PatternGrid>(true);
+    }
+
+    /// <inheritdoc cref="RecordingNamesProperty"/>
+    public IReadOnlyDictionary<string, string>? RecordingNames
+    {
+        get => GetValue(RecordingNamesProperty);
+        set => SetValue(RecordingNamesProperty, value);
     }
 
     /// <inheritdoc cref="BeforeProperty"/>
@@ -512,7 +523,7 @@ public sealed class PatternGrid : ThemedControl
     /// <summary>Which track is which colour, as on the sequencer.</summary>
     private readonly TrackColours _tracks = new();
 
-    /// <summary>One line of an audio block: a tint, and the recording's name on the line it starts.</summary>
+    /// <summary>One line of an audio block: a tint, and its instrument's number and name on the line it starts.</summary>
     private void DrawAudio(DrawingContext context, PatternMetrics metrics, TrackBlock block, AudioClip audio,
         int line, int track, double y, Color text)
     {
@@ -522,7 +533,7 @@ public sealed class PatternGrid : ThemedControl
 
         if (line != block.Line || metrics.CharWidth <= 0) return;
 
-        string name = System.IO.Path.GetFileNameWithoutExtension(audio.File);
+        string name = RecordingNames?.GetValueOrDefault(audio.Instrument) ?? System.IO.Path.GetFileNameWithoutExtension(audio.File);
         int fits = Math.Max(0, (int)(room / metrics.CharWidth) - 1);
 
         DrawText(context, name.Length > fits ? name[..fits] : name, metrics.TrackX(track), y, text);
