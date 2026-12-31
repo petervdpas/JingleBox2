@@ -55,7 +55,11 @@ public interface IPatternEdit
     /// <param name="volume">
     /// How hard it was played, or <see cref="TrackerCell.NoVolume"/> to leave the column alone.
     /// </param>
-    void EnterNote(Pattern pattern, PatternCursor cursor, Note note, int instrument, int volume);
+    /// <param name="delay">
+    /// How far into the line it was played, in 256ths, or nothing to leave the delay alone, which
+    /// is what typing does.
+    /// </param>
+    void EnterNote(Pattern pattern, PatternCursor cursor, Note note, int instrument, int volume, int? delay = null);
 
     /// <summary>
     /// Puts another note into the chord already being played onto one line, in pitch order.
@@ -91,9 +95,10 @@ public interface IPatternEdit
     /// <param name="volume">
     /// How hard it was played, or <see cref="TrackerCell.NoVolume"/> for no volume column.
     /// </param>
+    /// <param name="delay">How far into the line it was played, in 256ths; nought is on the line.</param>
     /// <returns>Which note column it went into.</returns>
     int EnterChordNote(Pattern pattern, PatternCursor from, int filled, Note note, int instrument,
-                       int volume);
+                       int volume, int delay = 0);
 
     /// <summary>Writes a note-off, which stops the track without starting anything.</summary>
     /// <remarks>
@@ -104,7 +109,11 @@ public interface IPatternEdit
     /// </remarks>
     /// <param name="pattern">The pattern being edited.</param>
     /// <param name="cursor">Where the note-off goes.</param>
-    void EnterNoteOff(Pattern pattern, PatternCursor cursor);
+    /// <param name="delay">
+    /// How far into the line it was played, in 256ths, or nothing to leave the delay alone, which
+    /// is what typing does.
+    /// </param>
+    void EnterNoteOff(Pattern pattern, PatternCursor cursor, int? delay = null);
 
     /// <summary>
     /// Types one hex digit into the column under the cursor, shifting the existing value
@@ -207,11 +216,15 @@ public interface IPatternEdit
     /// <remarks>
     /// Nothing is ever lost. Where two cells want the same line, the second keeps the line it
     /// was already on, and if that is taken too it takes the nearest free line to where it was
-    /// meant to land. A tidy pattern is worth less than the notes in it.
+    /// meant to land. A tidy pattern is worth less than the notes in it. The one exception is a
+    /// bare note off a note lands on, since the note ends what was sounding by itself.
+    ///
+    /// A delay counts towards which line is nearest and is then taken off, so a grid of one line
+    /// is what puts notes played late or early back on their lines.
     /// </remarks>
     /// <param name="pattern">The pattern being edited.</param>
     /// <param name="track">Which track to pull onto the grid.</param>
-    /// <param name="grid">Every nth line. One or less is no grid at all and does nothing.</param>
+    /// <param name="grid">Every nth line. One is every line, and less than one does nothing.</param>
     int Quantize(Pattern pattern, int track, int grid);
 
     /// <summary>The nearest line that is a multiple of the grid, kept inside the pattern.</summary>

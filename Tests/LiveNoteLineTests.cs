@@ -281,6 +281,152 @@ public class LiveNoteLineTests
         Done(tracker);
     }
 
+    /// <summary>With the delay column shown a note keeps its moment: the line it fell in and how far into it.</summary>
+    [Fact]
+    public void A_track_that_shows_its_delay_keeps_the_moment()
+    {
+        var tracker = Playing();
+        tracker.ShowsDelay = true;
+        long edge = EdgeOfLine1(tracker);
+
+        tracker.EnterNote(new Note(40), 90, edge - Line(1, 4));
+        tracker.EnterNote(new Note(41), 90, edge + Line(1, 2));
+
+        var pattern = tracker.Song.Patterns[0];
+
+        Assert.Equal(new Note(40), pattern[1, 0, 0].Note);
+        Assert.InRange(pattern[1, 0, 0].Delay, 0xBF, 0xC1);
+        Assert.Equal(new Note(41), pattern[2, 0, 0].Note);
+        Assert.InRange(pattern[2, 0, 0].Delay, 0x7F, 0x81);
+
+        Done(tracker);
+    }
+
+    /// <summary>And without it a note goes on the nearest line, with no hidden delay left under it.</summary>
+    [Fact]
+    public void A_track_that_hides_it_writes_no_delay()
+    {
+        var tracker = Tracker();
+        tracker.Song.Patterns[0][2, 0] = TrackerCell.Empty with { Delay = 0x40 };
+        Start(tracker);
+
+        tracker.EnterNote(new Note(40), 90, Stopwatch.GetTimestamp() + Line(3, 4));
+
+        Assert.Equal(new Note(40), tracker.Song.Patterns[0][2, 0].Note);
+        Assert.Equal(0, tracker.Song.Patterns[0][2, 0].Delay);
+
+        Done(tracker);
+    }
+
+    /// <summary>A chord struck across a line keeps both moments, each note in a column of its own.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_chord_across_a_line_keeps_both_moments(bool onTrack)
+    {
+        var tracker = Playing();
+        tracker.ShowsDelay = true;
+
+        long edge = EdgeOfLine1(tracker);
+
+        if (onTrack)
+        {
+            tracker.EnterTrackNote(0, new Note(64), 90, edge - Ms(10));
+            tracker.EnterTrackNote(0, new Note(60), 90, edge + Ms(10));
+        }
+        else
+        {
+            tracker.EnterNote(new Note(64), 90, edge - Ms(10));
+            tracker.EnterNote(new Note(60), 90, edge + Ms(10));
+        }
+
+        var pattern = tracker.Song.Patterns[0];
+
+        Assert.Equal(new Note(64), pattern[1, 0, 0].Note);
+        Assert.InRange(pattern[1, 0, 0].Delay, 0xFC, 0xFF);
+        Assert.Equal(new Note(60), pattern[2, 0, 1].Note);
+        Assert.InRange(pattern[2, 0, 1].Delay, 0, 3);
+
+        Done(tracker);
+    }
+
+    /// <summary>A moment just before the line being played is in the line before it.</summary>
+    [Fact]
+    public void A_moment_that_has_just_passed_is_in_the_line_before()
+    {
+        var tracker = Playing();
+
+        var (at, delay) = tracker.Player.MomentAt(Stopwatch.GetTimestamp() - Line(1, 4));
+
+        Assert.Equal(0, at.Line);
+        Assert.InRange(delay, 0xB8, 0xFF);
+
+        Done(tracker);
+    }
+
+    /// <summary>A key let go of inside its own line ends on the next one and leaves its note standing.</summary>
+    [Fact]
+    public void A_short_note_is_not_written_over_by_its_own_ending()
+    {
+        var tracker = Playing();
+        tracker.ShowsDelay = true;
+        tracker.RecordNoteOffs = true;
+        long now = Stopwatch.GetTimestamp();
+
+        tracker.EnterTrackNote(0, new Note(40), 90, now + Line(1, 10));
+        tracker.LetTrackNote(0, new Note(40), now + Line(1, 5));
+
+        var pattern = tracker.Song.Patterns[0];
+
+        Assert.Equal(new Note(40), pattern[1, 0].Note);
+        Assert.True(pattern[2, 0].Note.IsOff);
+        Assert.Equal(0, pattern[2, 0].Delay);
+
+        Done(tracker);
+    }
+
+    /// <summary>Showing it is one step of undo, and a cursor on it is moved off when it goes.</summary>
+    [Fact]
+    public void Showing_the_column_undoes()
+    {
+        var tracker = Tracker();
+
+        tracker.ShowsDelay = true;
+        tracker.Cursor = new PatternCursor(0, 0, CellColumn.Delay);
+        Assert.Equal(CellColumn.Delay, tracker.Cursor.Column);
+        Assert.True(tracker.DelaysShown[0]);
+
+        ((JingleBox2.Shortcuts.Interfaces.IShortcutContext)tracker).Do(JingleBox2.Shortcuts.Enums.ShortcutAction.Undo);
+
+        Assert.False(tracker.ShowsDelay);
+        Assert.False(tracker.DelaysShown[0]);
+        Assert.Equal(CellColumn.Effect, tracker.Cursor.Column);
+
+        tracker.Cursor = new PatternCursor(0, 1, CellColumn.Delay);
+        Assert.Equal(CellColumn.Effect, tracker.Cursor.Column);
+
+        tracker.Finished();
+    }
+
+    /// <summary>Delays pasted onto a track that had none are shown there; one hidden on purpose stays hidden.</summary>
+    [Fact]
+    public void Pasted_delays_are_shown()
+    {
+        var tracker = Tracker();
+        tracker.Song.Patterns[0][0, 0] = TrackerCell.Empty with { Note = new Note(40), Delay = 0x40 };
+
+        tracker.Selection = PatternSelection.At(new PatternCursor(0, 0, CellColumn.Note));
+        tracker.CopySelection();
+        tracker.Cursor = new PatternCursor(0, 2, CellColumn.Note);
+        tracker.Paste();
+
+        Assert.Equal(0x40, tracker.Song.Patterns[0][0, 2].Delay);
+        Assert.True(tracker.Song.ShowsDelay(2));
+        Assert.False(tracker.Song.ShowsDelay(0));
+
+        tracker.Finished();
+    }
+
     /// <summary>Milliseconds, as the stopwatch counts.</summary>
     private static long Ms(double many) => (long)(Stopwatch.Frequency * many / 1000);
 
@@ -320,6 +466,15 @@ public class LiveNoteLineTests
         tracker.Player.Play(tracker.Song, TrackerPosition.Start, TrackerPlayMode.Pattern);
 
         Assert.True(Until(() => tracker.Player.Position.Line == 1), "the clock never reached line 1");
+    }
+
+    /// <summary>The moment line 1 ends, to the millisecond, however late the test itself is.</summary>
+    private static long EdgeOfLine1(TrackerViewModel tracker)
+    {
+        long edge = Stopwatch.GetTimestamp();
+        while (tracker.Player.MomentAt(edge).Position.Line == 1) edge += Ms(1);
+
+        return edge;
     }
 
     private static void Done(TrackerViewModel tracker)

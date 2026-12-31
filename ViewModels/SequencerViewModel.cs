@@ -155,6 +155,7 @@ public sealed partial class SequencerViewModel : ObservableObject
     /// <summary>The notes picked out on the roll.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSelected))]
+    [NotifyPropertyChangedFor(nameof(HasCommand))]
     [NotifyPropertyChangedFor(nameof(SelectedVolume))]
     private IReadOnlyList<RollNote> selected = Array.Empty<RollNote>();
 
@@ -407,6 +408,10 @@ public sealed partial class SequencerViewModel : ObservableObject
 
         Lines = Shown?.Lines ?? 0;
         Selected = Notes.Where(note => Selected.Any(note.SamePlace)).ToList();
+        Stretches = song.RepeatAt(Slot).Lines();
+        LastLine = song.RepeatAt(Slot).Last;
+
+        if (Stretch is { } stretch && (_stretchOn != Slot || stretch.To >= Lines)) Stretch = null;
 
         AudioTracks = Enumerable.Range(0, song.TrackCount).Select(song.IsAudio).ToList();
         Clip = !IsAudio ? null
@@ -458,12 +463,11 @@ public sealed partial class SequencerViewModel : ObservableObject
                             .Select(note => note with
                             {
                                 Line = note.Line - block.Line,
-                                Length = Math.Min(note.Length, block.End - note.Line)
+                                Length = Math.Min(note.Length, block.End - note.Line),
+                                EndDelay = note.End < block.End ? note.EndDelay : 0
                             }).ToList()));
 
-            string repeat = slot < Tracker.OrderEntries.Count ? Tracker.OrderEntries[slot].Repeat : "";
-
-            found.Add(new LaneSlot(slot, pattern.Name, start, pattern.Lines, song.InLoop(slot), repeat));
+            found.Add(new LaneSlot(slot, pattern.Name, start, pattern.Lines, song.InLoop(slot), song.RepeatAt(slot)));
 
             start += pattern.Lines;
         }
@@ -622,6 +626,26 @@ public sealed partial class SequencerViewModel : ObservableObject
         Tracker.Status = (copy ? "Copied " : "Moved ") + Counted(Picked.Count, "block");
     }
 
+    /// <summary>Moves the notes in the picked blocks up or down, in their own place in the song only.</summary>
+    /// <param name="semitones">How far up, negative for down.</param>
+    public void TransposeBlocks(int semitones)
+    {
+        var these = Picked.Where(block => !Tracker.Song.IsAudio(block.Track)).ToList();
+
+        if (these.Count == 0 || semitones == 0) return;
+
+        var all = Picked;
+
+        Arrange("transposing blocks", song =>
+        {
+            foreach (var block in these) _edit.Transpose(song, block, semitones);
+
+            return all;
+        });
+
+        Tracker.Status = "Transposed " + Counted(these.Count, "block") + " by " + semitones.ToString("+0;-0", CultureInfo.InvariantCulture);
+    }
+
     /// <summary>Repeats the picked blocks right after themselves.</summary>
     /// <remarks>
     /// Together, over the stretch they cover, so a bar of drums and bass is repeated as that bar
@@ -758,6 +782,118 @@ public sealed partial class SequencerViewModel : ObservableObject
         Refresh();
     }
 
+    /// <summary>The lines picked over the roll, to be repeated, or nothing.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasStretch))]
+    [NotifyPropertyChangedFor(nameof(IsRepeated))]
+    private LineLoop? stretch;
+
+    /// <summary>The slot those lines are in.</summary>
+    private int _stretchOn = -1;
+
+    /// <summary>The stretches of the open slot that go round, each with how many times.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsRepeated))]
+    private IReadOnlyList<LineLoop> stretches = Array.Empty<LineLoop>();
+
+    /// <summary>Whether lines are picked over the roll.</summary>
+    public bool HasStretch => Stretch is not null;
+
+    /// <summary>Whether any of the picked lines go round already.</summary>
+    public bool IsRepeated => Stretch is { } picked && Stretches.Any(picked.Overlaps);
+
+    /// <summary>
+    /// Picks the lines between two places over the roll, by whole beats, held inside the pattern.
+    /// </summary>
+    /// <param name="from">Where the drag began, in lines with their fraction.</param>
+    /// <param name="to">Where it is now.</param>
+    public void PickLines(double from, double to)
+    {
+        int beat = Math.Max(1, Tracker.LinesPerBeat);
+        int first = Math.Max(0, (int)Math.Floor(Math.Min(from, to) / beat) * beat);
+        int last = Math.Min(Lines, (int)Math.Ceiling(Math.Max(from, to) / beat) * beat) - 1;
+
+        PutStretch(last >= first ? new LineLoop(first, last, 1) : null);
+    }
+
+    /// <summary>Picks no lines.</summary>
+    public void PickNoLines() => PutStretch(null);
+
+    /// <summary>
+    /// Picks what a menu asked for over the roll is about: the lines already picked, or the stretch
+    /// that goes round there, or the bar.
+    /// </summary>
+    /// <param name="line">The line it was asked for on.</param>
+    public void PickLinesAt(double line)
+    {
+        int at = (int)Math.Floor(line);
+
+        if (Stretch is { } picked && at >= picked.From && at <= picked.To) return;
+
+        if (StretchAt(at) is { } round) PutStretch(round);
+        else PickLines(at / Bar * Bar, at / Bar * Bar + Bar);
+    }
+
+    /// <summary>
+    /// Opens the pattern a menu was asked for on, and picks the stretch that goes round there.
+    /// </summary>
+    /// <param name="slot">The slot.</param>
+    /// <param name="line">The line of its pattern.</param>
+    public void PickSlotAt(int slot, int line)
+    {
+        ShowSlot(slot);
+        PutStretch(StretchAt(line));
+    }
+
+    /// <summary>The stretch of the open slot that has a line in it, or nothing.</summary>
+    private LineLoop? StretchAt(int line) =>
+        Tracker.Song.RepeatAt(Slot).Lines().FirstOrDefault(one => line >= one.From && line <= one.To);
+
+    /// <summary>Picks lines of the open slot.</summary>
+    private void PutStretch(LineLoop? wanted)
+    {
+        _stretchOn = Slot;
+        Stretch = wanted;
+    }
+
+    /// <summary>Sets how many times the open slot plays its pattern.</summary>
+    /// <param name="times">How many times.</param>
+    [RelayCommand]
+    private void RepeatPattern(int times)
+    {
+        Tracker.RepeatSlot(Slot, times);
+        Refresh();
+    }
+
+    /// <summary>Makes the picked lines go round on each pass of the open slot.</summary>
+    /// <param name="times">How many times.</param>
+    [RelayCommand]
+    private void RepeatLines(int times)
+    {
+        if (Stretch is not { } picked) return;
+
+        Tracker.LoopLines(Slot, picked.From, picked.To, times);
+        Refresh();
+    }
+
+    /// <summary>Lets the picked lines play once again.</summary>
+    [RelayCommand]
+    private void StopRepeatingLines()
+    {
+        if (Stretch is not { } picked) return;
+
+        Tracker.UnloopLines(Slot, picked.From, picked.To);
+        Refresh();
+    }
+
+    /// <summary>Puts the open slot back to playing its pattern once, straight through.</summary>
+    [RelayCommand]
+    private void ClearRepeats()
+    {
+        Tracker.ClearRepeats(Slot);
+        Refresh();
+    }
+
     /// <summary>Opens a slot of the order on the roll, on the track you are on.</summary>
     /// <param name="slot">The slot.</param>
     public void ShowSlot(int slot) => Show(Track, Tracker.Song.LineOf(slot, 0));
@@ -855,6 +991,66 @@ public sealed partial class SequencerViewModel : ObservableObject
     {
         if (HasSelected) Change(Selected, _drag.Shifted(Selected, steps * Step, keys, Lines));
     }
+
+    /// <summary>Moves the picked notes a little earlier or later, off the grid.</summary>
+    /// <param name="by">How far, in lines.</param>
+    public void Drift(double by)
+    {
+        if (HasSelected) Change(Selected, _drag.Carried(Selected, by, 0, Lines));
+    }
+
+    /// <summary>Whether any picked note has a command.</summary>
+    public bool HasCommand => Selected.Any(note => !note.Cell.Effect.IsNone);
+
+    /// <summary>
+    /// Asks for a command and gives it to the picked notes, opening on the one the first of them has.
+    /// </summary>
+    [RelayCommand]
+    private async System.Threading.Tasks.Task EditCommand()
+    {
+        if (!HasSelected || !Tracker.Features.CommandEditor) return;
+
+        if (await Views.CommandDialog.AskAsync(Selected[0].Cell.Effect, Counted(Selected.Count, "note"), held: true) is { } command)
+            SetCommand(command);
+    }
+
+    /// <summary>
+    /// Gives the picked notes a command, as one step of undo.
+    /// </summary>
+    /// <remarks>
+    /// One that acts on its own line only is done for as long as the note is held, since a note
+    /// here is one thing however many lines it is. A volume is the note's own velocity, and a tempo
+    /// goes into the song's.
+    /// </remarks>
+    /// <param name="command">The command, or none to take it off.</param>
+    public void SetCommand(TrackerCommand command)
+    {
+        if (!HasSelected) return;
+
+        if (command.Command == TrackerCommand.Tempo)
+        {
+            Tracker.StepTempo(InSong(Selected.Min(note => note.Line)), command.Parameter);
+
+            return;
+        }
+
+        if (command.Command == TrackerCommand.SetVolume)
+        {
+            Level(Selected, command.Parameter);
+
+            return;
+        }
+
+        var changes = Selected
+            .Select(note => new RollChange(note, note with { Cell = note.Cell with { Effect = command }, Lasts = command.IsPerLine }))
+            .Where(change => change.Was != change.To).ToList();
+
+        Shape("a command on notes", changes, "Nothing changed");
+    }
+
+    /// <summary>Takes the commands off the picked notes.</summary>
+    [RelayCommand]
+    private void TakeCommandOff() => SetCommand(TrackerCommand.None);
 
     /// <summary>Takes notes off the roll.</summary>
     /// <param name="these">The notes.</param>
@@ -1035,10 +1231,10 @@ public sealed partial class SequencerViewModel : ObservableObject
     /// The tracker's order commands are about the slot the tracker is on, which follows the song
     /// while it plays and is then not the one under the pointer here.
     /// </remarks>
-    private void OnSlot(System.Windows.Input.ICommand command)
+    private void OnSlot(System.Windows.Input.ICommand command, object? about = null)
     {
         Tracker.OrderIndex = Slot;
-        command.Execute(null);
+        command.Execute(about);
         Slot = Math.Max(0, Tracker.OrderIndex);
         Refresh();
     }
@@ -1054,6 +1250,46 @@ public sealed partial class SequencerViewModel : ObservableObject
     /// <summary>Takes the open pattern's place in the song out of it.</summary>
     [RelayCommand]
     private void RemoveSlot() => OnSlot(Tracker.RemoveOrderEntryCommand);
+
+    /// <summary>Plays the open pattern again right after itself, without making a copy of it.</summary>
+    /// <param name="times">How many times more.</param>
+    [RelayCommand]
+    private void PlayAgain(int times) => OnSlot(Tracker.RepeatPatternCommand, times);
+
+    /// <summary>Has another of the song's patterns play in the place of the open one.</summary>
+    /// <param name="pattern">Which pattern.</param>
+    [RelayCommand]
+    private void PlayPattern(int pattern) => OnSlot(Tracker.PlayPatternCommand, pattern);
+
+    /// <summary>Takes every note out of the open pattern.</summary>
+    [RelayCommand]
+    private void EmptyPattern() => OnSlot(Tracker.ClearPatternCommand);
+
+    /// <summary>Has the song go on to the next pattern after the lines picked over the roll.</summary>
+    [RelayCommand]
+    private void EndAfterLines()
+    {
+        if (Stretch is not { } picked) return;
+
+        Tracker.EndSlot(Slot, picked.To);
+        Refresh();
+    }
+
+    /// <summary>Lets the open pattern play to its end again.</summary>
+    [RelayCommand]
+    private void PlayToTheEnd()
+    {
+        Tracker.EndSlot(Slot, -1);
+        Refresh();
+    }
+
+    /// <summary>The last line the open pattern plays here, or below nought for all of them.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(EndsEarly))]
+    private int lastLine = -1;
+
+    /// <summary>Whether the open pattern stops here before its end.</summary>
+    public bool EndsEarly => LastLine >= 0;
 
     /// <summary>Moves a pattern along the song, with everything in it.</summary>
     /// <param name="from">The slot it is in.</param>

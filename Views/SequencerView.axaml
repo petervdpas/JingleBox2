@@ -1,6 +1,9 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:JingleBox2.ViewModels"
+             xmlns:system="clr-namespace:System;assembly=System.Runtime"
+             xmlns:conv="clr-namespace:JingleBox2.Converters"
+             xmlns:vmr="clr-namespace:JingleBox2.ViewModels.Records"
              xmlns:views="clr-namespace:JingleBox2.Views"
              xmlns:audio="clr-namespace:JingleBox2.Audio.Records"
              xmlns:enums="clr-namespace:JingleBox2.ViewModels.Enums"
@@ -70,7 +73,7 @@
       <!-- The song. The headers and the ruler stand outside the scroll area, so they stay in
            sight while the blocks move under them. -->
       <Border Classes="card" Padding="0" ClipToBounds="True">
-        <Grid ColumnDefinitions="226,*,Auto" RowDefinitions="42,*">
+        <Grid ColumnDefinitions="226,*,Auto" RowDefinitions="42,Auto,*">
           <DockPanel Margin="10,0,8,0">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
               <ui:PushButton CapText="&#x2212;" CapWidth="24" CapHeight="20" Pressed="OnLanesOut" ToolTip.Tip="Zoom out. Control and the wheel over the blocks does the same." />
@@ -93,8 +96,58 @@
                             ToolTip.Tip="An empty pattern at the end of the song." />
                   <MenuItem Header="Copy pattern" Command="{Binding CopySlotCommand}"
                             ToolTip.Tip="A copy of this pattern right after it, every track in it, to make a variation of." />
+                  <MenuItem Header="Play it again" ItemsSource="{Binding Tracker.RepeatCounts}"
+                            ToolTip.Tip="The same pattern more often, in places of its own after this one. Changing its notes changes all of them.">
+                    <MenuItem.ItemContainerTheme>
+                      <ControlTheme TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}" x:DataType="system:Int32">
+                        <Setter Property="Header" Value="{Binding Converter={x:Static conv:TimesMoreConverter.Instance}}" />
+                        <Setter Property="Command" Value="{Binding $parent[ContextMenu].((vm:SequencerViewModel)DataContext).PlayAgainCommand}" />
+                        <Setter Property="CommandParameter" Value="{Binding}" />
+                      </ControlTheme>
+                    </MenuItem.ItemContainerTheme>
+                  </MenuItem>
+                  <MenuItem Header="Plays pattern" ItemsSource="{Binding Tracker.PatternChoices}"
+                            ToolTip.Tip="Puts another of the song's patterns in this place.">
+                    <MenuItem.ItemContainerTheme>
+                      <ControlTheme TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}" x:DataType="vmr:PatternChoice">
+                        <Setter Property="Header" Value="{Binding Name}" />
+                        <Setter Property="Command" Value="{Binding $parent[ContextMenu].((vm:SequencerViewModel)DataContext).PlayPatternCommand}" />
+                        <Setter Property="CommandParameter" Value="{Binding Index}" />
+                      </ControlTheme>
+                    </MenuItem.ItemContainerTheme>
+                  </MenuItem>
+                  <MenuItem Header="Empty the pattern" Command="{Binding EmptyPatternCommand}"
+                            ToolTip.Tip="Takes every note on every track out of this pattern, wherever it plays." />
                   <MenuItem Header="Remove pattern from the song" Command="{Binding RemoveSlotCommand}"
                             ToolTip.Tip="Takes this stretch out of the song on every track, and what follows moves up." />
+                  <Separator />
+                  <MenuItem Header="Repeat the pattern" ItemsSource="{Binding Tracker.SlotTimes}"
+                            ToolTip.Tip="How many times this pattern plays here before the song goes on.">
+                    <MenuItem.ItemContainerTheme>
+                      <ControlTheme TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}" x:DataType="vmr:RepeatChoice">
+                        <Setter Property="Header" Value="{Binding Label}" />
+                        <Setter Property="Command" Value="{Binding $parent[ContextMenu].((vm:SequencerViewModel)DataContext).RepeatPatternCommand}" />
+                        <Setter Property="CommandParameter" Value="{Binding Times}" />
+                      </ControlTheme>
+                    </MenuItem.ItemContainerTheme>
+                  </MenuItem>
+                  <MenuItem Header="Repeat these bars" ItemsSource="{Binding Tracker.StretchTimes}"
+                            IsVisible="{Binding IsRepeated}"
+                            ToolTip.Tip="The picked bars play this many times, on every track, and then the song goes on.">
+                    <MenuItem.ItemContainerTheme>
+                      <ControlTheme TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}" x:DataType="vmr:RepeatChoice">
+                        <Setter Property="Header" Value="{Binding Label}" />
+                        <Setter Property="Command" Value="{Binding $parent[ContextMenu].((vm:SequencerViewModel)DataContext).RepeatLinesCommand}" />
+                        <Setter Property="CommandParameter" Value="{Binding Times}" />
+                      </ControlTheme>
+                    </MenuItem.ItemContainerTheme>
+                  </MenuItem>
+                  <MenuItem Header="Stop repeating these bars" Command="{Binding StopRepeatingLinesCommand}"
+                            IsVisible="{Binding IsRepeated}" />
+                  <MenuItem Header="Play it to the end" Command="{Binding PlayToTheEndCommand}" IsVisible="{Binding EndsEarly}"
+                            ToolTip.Tip="This pattern stops here before its end. This plays all of it again." />
+                  <MenuItem Header="Clear the repeats" Command="{Binding ClearRepeatsCommand}"
+                            ToolTip.Tip="This pattern plays here once, straight through, with no bars repeated and no early end." />
                   <Separator />
                   <MenuItem Header="Clear the loop" Command="{Binding Tracker.ClearLoopCommand}"
                             IsEnabled="{Binding Tracker.HasLoop}" />
@@ -107,7 +160,27 @@
                             ScrollOffset="{Binding #Ruler.ScrollOffset}" />
           </Panel>
 
-          <ScrollViewer x:Name="HeaderScroll" Grid.Row="1"
+          <!-- The song's tempo, over the tracks because it is all of theirs. -->
+          <Border Grid.Row="1" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,1" Padding="10,0"
+                  IsVisible="{Binding Tracker.Features.SongAutomation}"
+                  ToolTip.Tip="How fast the song plays, all along it. Take hold of the line anywhere and drag it up or down. Right click a point to take it out.">
+            <TextBlock Text="Tempo" FontSize="12" VerticalAlignment="Center" />
+          </Border>
+
+          <Border Grid.Row="1" Grid.Column="1" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,1"
+                  Height="54" IsVisible="{Binding Tracker.Features.SongAutomation}">
+            <Panel>
+              <views:TempoRow x:Name="Tempo" Points="{Binding Tracker.TempoPoints}" Holds="{Binding Tracker.TempoHolds}"
+                              Bpm="{Binding Tracker.Bpm}" SongLines="{Binding SongLines}" Bar="{Binding Bar}"
+                              LineWidth="{Binding #Lanes.LineWidth}" ScrollOffset="{Binding #Ruler.ScrollOffset}" />
+              <views:TimeMark IsMarker="True" Line="{Binding Marker}" LineWidth="{Binding #Lanes.LineWidth}"
+                              ScrollOffset="{Binding #Ruler.ScrollOffset}" />
+              <views:TimeMark Line="{Binding SongLine}" LineWidth="{Binding #Lanes.LineWidth}"
+                              ScrollOffset="{Binding #Ruler.ScrollOffset}" />
+            </Panel>
+          </Border>
+
+          <ScrollViewer x:Name="HeaderScroll" Grid.Row="2"
                         HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Hidden">
             <ItemsControl ItemsSource="{Binding Tracker.Strips}">
               <ItemsControl.ItemTemplate>
@@ -119,7 +192,7 @@
             </ItemsControl>
           </ScrollViewer>
 
-          <ScrollViewer x:Name="LaneScroll" Grid.Row="1" Grid.Column="1"
+          <ScrollViewer x:Name="LaneScroll" Grid.Row="2" Grid.Column="1"
                         HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
             <Panel HorizontalAlignment="Left" VerticalAlignment="Top">
               <views:SongLanes x:Name="Lanes" Bar="{Binding Bar}"
@@ -133,6 +206,12 @@
                     <MenuItem Header="Repeat" InputGesture="Ctrl+D" Click="OnRepeatBlocks"
                               ToolTip.Tip="The picked blocks once more, right after themselves." />
                     <MenuItem Header="Split at the marker" InputGesture="Ctrl+E" Click="OnSplitBlocks" />
+                    <MenuItem Header="Transpose" ToolTip.Tip="Moves the notes in the picked blocks, here and nowhere else in the song.">
+                      <MenuItem Header="Up a semitone" Click="OnBlocksUp" />
+                      <MenuItem Header="Down a semitone" Click="OnBlocksDown" />
+                      <MenuItem Header="Up an octave" InputGesture="Shift+Up" Click="OnBlocksOctaveUp" />
+                      <MenuItem Header="Down an octave" InputGesture="Shift+Down" Click="OnBlocksOctaveDown" />
+                    </MenuItem>
                     <Separator />
                     <MenuItem Header="Cut" InputGesture="Ctrl+X" Click="OnCutBlocks" />
                     <MenuItem Header="Copy" InputGesture="Ctrl+C" Click="OnCopyBlocks" />
@@ -148,7 +227,7 @@
           </ScrollViewer>
 
           <!-- The recordings to drag from. -->
-          <Border Grid.Column="2" Grid.RowSpan="2" Width="230" IsVisible="{Binding ShowsRecordings}"
+          <Border Grid.Column="2" Grid.RowSpan="3" Width="230" IsVisible="{Binding ShowsRecordings}"
                   BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1,0,0,0">
             <DockPanel>
               <TextBox DockPanel.Dock="Top" Margin="8" Text="{Binding Recordings.Search}" PlaceholderText="Search" />
@@ -232,13 +311,13 @@
               <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,0,16,0" VerticalAlignment="Center">
                 <ui:PushButton CapText="Select" CapHeight="24" IsChecked="{Binding Selects, Mode=OneWay}"
                                Command="{Binding TakeCommand}" CommandParameter="{x:Static enums:RollTool.Select}"
-                               ToolTip.Tip="Press a note to pick it and drag to move it. Drag over an empty place to pick several. Shift adds or leaves out. Key: V" />
+                               ToolTip.Tip="Press a note to pick it and drag to move it. Drag over an empty place to pick several. Shift adds or leaves out. Key: Shift+V" />
                 <ui:PushButton CapText="Draw" CapHeight="24" IsChecked="{Binding Draws, Mode=OneWay}"
                                Command="{Binding TakeCommand}" CommandParameter="{x:Static enums:RollTool.Draw}"
-                               ToolTip.Tip="A press on an empty place draws a note, and a drag says how long. Notes still pick and move, and Shift with a drag picks several. Key: B" />
+                               ToolTip.Tip="A press on an empty place draws a note, and a drag says how long. Notes still pick and move, and Shift with a drag picks several. Key: Shift+B" />
                 <ui:PushButton CapText="Erase" CapHeight="24" IsChecked="{Binding Erases, Mode=OneWay}"
                                Command="{Binding TakeCommand}" CommandParameter="{x:Static enums:RollTool.Erase}"
-                               ToolTip.Tip="Takes out every note you drag over. Key: E" />
+                               ToolTip.Tip="Takes out every note you drag over. Key: Shift+E" />
               </StackPanel>
 
               <StackPanel Orientation="Horizontal" Margin="0,0,16,0">
@@ -250,7 +329,7 @@
 
               <ui:PushButton CapText="Quantize" CapHeight="24" Margin="0,0,16,0" VerticalAlignment="Center"
                              Command="{Binding QuantizeCommand}"
-                             ToolTip.Tip="Puts the picked notes on the Snap grid, or every note where none is picked. Key: Q" />
+                             ToolTip.Tip="Puts the picked notes on the Snap grid, or every note where none is picked. Key: Shift+Q" />
 
               <StackPanel Orientation="Horizontal" Margin="0,0,16,0">
                 <TextBlock Classes="field" Text="Velocity" Margin="0,0,6,0" />
@@ -267,7 +346,32 @@
           <Grid ColumnDefinitions="48,*" RowDefinitions="20,*,Auto,58">
             <Panel Grid.Column="1">
               <views:RollRuler x:Name="RollBars" Bar="{Binding Bar}" Step="{Binding Step}" Before="{Binding BarsBefore}"
-                               LineWidth="{Binding #Roll.LineWidth}" />
+                               Stretches="{Binding Stretches}" Stretch="{Binding Stretch}"
+                               Last="{Binding LastLine}" Lines="{Binding Lines}"
+                               LineWidth="{Binding #Roll.LineWidth}">
+                <views:RollRuler.ContextMenu>
+                  <ContextMenu x:DataType="vm:SequencerViewModel">
+                    <MenuItem Header="Repeat these bars" ItemsSource="{Binding Tracker.StretchTimes}"
+                              IsEnabled="{Binding HasStretch}"
+                              ToolTip.Tip="The picked bars play this many times, on every track, and then the song goes on.">
+                      <MenuItem.ItemContainerTheme>
+                        <ControlTheme TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}" x:DataType="vmr:RepeatChoice">
+                          <Setter Property="Header" Value="{Binding Label}" />
+                          <Setter Property="Command" Value="{Binding $parent[ContextMenu].((vm:SequencerViewModel)DataContext).RepeatLinesCommand}" />
+                          <Setter Property="CommandParameter" Value="{Binding Times}" />
+                        </ControlTheme>
+                      </MenuItem.ItemContainerTheme>
+                    </MenuItem>
+                    <MenuItem Header="Stop repeating these bars" Command="{Binding StopRepeatingLinesCommand}"
+                              IsEnabled="{Binding IsRepeated}" />
+                    <Separator />
+                    <MenuItem Header="Go on to the next pattern after these bars" Command="{Binding EndAfterLinesCommand}"
+                              IsEnabled="{Binding HasStretch}"
+                              ToolTip.Tip="What comes after them is not played in this place of the song." />
+                    <MenuItem Header="Play it to the end" Command="{Binding PlayToTheEndCommand}" IsVisible="{Binding EndsEarly}" />
+                  </ContextMenu>
+                </views:RollRuler.ContextMenu>
+              </views:RollRuler>
               <views:TimeMark IsMarker="True" Line="{Binding RollMarker}" LineWidth="{Binding #Roll.LineWidth}"
                               ScrollOffset="{Binding #RollBars.ScrollOffset}" />
             </Panel>
@@ -291,8 +395,13 @@
                       <Separator />
                       <MenuItem Header="Select all" InputGesture="Ctrl+A" Click="OnAllNotes" />
                       <Separator />
-                      <MenuItem Header="Quantize" InputGesture="Q" Command="{Binding QuantizeCommand}" />
-                      <MenuItem Header="Legato" InputGesture="L" Click="OnLegato"
+                      <MenuItem Header="Command..." Command="{Binding EditCommandCommand}" IsEnabled="{Binding HasSelected}"
+                                IsVisible="{Binding Tracker.Features.CommandEditor}"
+                                ToolTip.Tip="A roll, an arpeggio, a slide, a pan and more, on the picked notes for as long as they are held." />
+                      <MenuItem Header="Take the command off" Command="{Binding TakeCommandOffCommand}" IsEnabled="{Binding HasCommand}" />
+                      <Separator />
+                      <MenuItem Header="Quantize" InputGesture="Shift+Q" Command="{Binding QuantizeCommand}" />
+                      <MenuItem Header="Legato" InputGesture="Shift+L" Click="OnLegato"
                                 ToolTip.Tip="Holds each note until the next one starts." />
                       <MenuItem Header="Split here" InputGesture="Ctrl+E" Click="OnSplitNotes" />
                       <MenuItem Header="Join" InputGesture="Ctrl+J" IsEnabled="{Binding HasSelected}" Click="OnJoinNotes"
@@ -300,6 +409,17 @@
                       <Separator />
                       <MenuItem Header="Octave up" InputGesture="Shift+Up" IsEnabled="{Binding HasSelected}" Click="OnOctaveUp" />
                       <MenuItem Header="Octave down" InputGesture="Shift+Down" IsEnabled="{Binding HasSelected}" Click="OnOctaveDown" />
+                      <Separator />
+                      <MenuItem Header="Recording">
+                        <MenuItem Header="Ignore key velocity" ToggleType="CheckBox" IsChecked="{Binding Tracker.IgnoreVelocity}"
+                                  ToolTip.Tip="How hard you play is not written with the notes." />
+                        <MenuItem Header="Typed notes carry a velocity" ToggleType="CheckBox" IsChecked="{Binding Tracker.TypedVelocity}"
+                                  ToolTip.Tip="Notes played with the letters are written at full strength." />
+                        <MenuItem Header="Record note-offs" ToggleType="CheckBox" IsChecked="{Binding Tracker.RecordNoteOffs}"
+                                  ToolTip.Tip="Letting go of a key ends the note there." />
+                        <MenuItem Header="Record knob movements" ToggleType="CheckBox" IsChecked="{Binding Tracker.IsAutomating}"
+                                  ToolTip.Tip="While the song plays, a controller knob pointed at a parameter is recorded as well." />
+                      </MenuItem>
                     </ContextMenu>
                   </views:PianoRollGrid.ContextMenu>
                 </views:PianoRollGrid>

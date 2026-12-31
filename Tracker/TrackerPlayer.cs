@@ -350,10 +350,11 @@ public sealed class TrackerPlayer : ITrackerPlayer
 
     /// <summary>
     /// A line as the clock thread played it: where, when it began, and how long a line is, in
-    /// stopwatch ticks; and the beat it began on, counted from where playing began, with how many
-    /// beats a line is.
+    /// stopwatch ticks; the beat it began on, counted from where playing began, with how many
+    /// beats a line is; and the line played before it, which itself knows of none before.
     /// </summary>
-    private sealed record LineMark(TrackerPosition Position, long Began, long Length, double Beat = 0, double BeatsPerLine = 0);
+    private sealed record LineMark(TrackerPosition Position, long Began, long Length, double Beat = 0,
+                                   double BeatsPerLine = 0, LineMark? Last = null);
 
     /// <summary>The line last played, swapped whole on the clock thread and read from anywhere.</summary>
     private volatile LineMark? _mark;
@@ -408,15 +409,45 @@ public sealed class TrackerPlayer : ITrackerPlayer
         if (mark is null || State != TrackerTransportState.Playing || mark.Length <= 0) return Position;
         if (timestamp - mark.Began < mark.Length / 2) return mark.Position;
 
+        return Following(mark.Position) ?? mark.Position;
+    }
+
+    /// <summary>The line that comes after one in the song being played, or nothing at its end.</summary>
+    private TrackerPosition? Following(TrackerPosition position)
+    {
         Song? song;
         lock (_lock) song = _song;
-        if (song is null) return mark.Position;
+        if (song is null) return null;
 
-        var next = Mode == TrackerPlayMode.Pattern
-            ? TrackerSequencer.AdvanceWithinPattern(song, mark.Position, Loop)
-            : TrackerSequencer.Advance(song, mark.Position, Loop);
+        return Mode == TrackerPlayMode.Pattern
+            ? TrackerSequencer.AdvanceWithinPattern(song, position, Loop)
+            : TrackerSequencer.Advance(song, position, Loop);
+    }
 
-        return next ?? mark.Position;
+    /// <inheritdoc/>
+    public (TrackerPosition Position, int Delay) MomentAt(long timestamp)
+    {
+        var mark = _mark;
+
+        if (mark is null || State != TrackerTransportState.Playing || mark.Length <= 0) return (Position, 0);
+
+        if (timestamp < mark.Began)
+        {
+            if (mark.Last is not { Length: > 0 } last || timestamp < last.Began) return (mark.Position, 0);
+
+            mark = last;
+        }
+
+        var position = mark.Position;
+        long into = timestamp - mark.Began;
+
+        if (into >= mark.Length && ReferenceEquals(mark, _mark) && Following(position) is { } next)
+        {
+            position = next;
+            into -= mark.Length;
+        }
+
+        return (position, (int)Math.Clamp(into * TrackerCell.DelaySteps / mark.Length, 0, TrackerCell.MaxDelay));
     }
 
     /// <inheritdoc/>
@@ -1687,14 +1718,15 @@ public sealed class TrackerPlayer : ITrackerPlayer
             beatsPerLine = 1.0 / Math.Max(1, Playing(song).ClampedLinesPerBeat);
 
             _mark = new LineMark(position, Stopwatch.GetTimestamp(),
-                (long)(Playing(song).SecondsPerLine * Stopwatch.Frequency), beat, beatsPerLine);
+                (long)(Playing(song).SecondsPerLine * Stopwatch.Frequency), beat, beatsPerLine,
+                _mark is { } last ? last with { Last = null } : null);
 
             beat += beatsPerLine;
             PositionChanged?.Invoke(this, position);
 
             while (played < ticks.Count)
             {
-                int tick = ticks[played].Tick;
+                double tick = ticks[played].Moment;
 
                 if (!WaitUntil(clock, lineBegan + tick * secondsPerTick, token, song)) return;
                 if (generation != Volatile.Read(ref _generation)) return;
@@ -1987,15 +2019,15 @@ public sealed class TrackerPlayer : ITrackerPlayer
     /// </summary>
     /// <param name="ticks">The line's events in the order they happen.</param>
     /// <param name="from">The first event of this tick.</param>
-    /// <param name="tick">The tick being played.</param>
+    /// <param name="tick">The moment being played, in ticks from the start of the line.</param>
     /// <param name="song">The song being played.</param>
     /// <returns>The first event of a later tick, or the count where there is none.</returns>
     private int ApplyTick(System.Collections.Generic.IReadOnlyList<Commands.Records.TickEvent> ticks,
-                          int from, int tick, Song song)
+                          int from, double tick, Song song)
     {
         int at = from;
 
-        while (at < ticks.Count && ticks[at].Tick <= tick)
+        while (at < ticks.Count && ticks[at].Moment <= tick)
         {
             Apply(ticks[at].Event, song);
             at++;

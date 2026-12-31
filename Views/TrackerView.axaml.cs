@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using Avalonia;
@@ -57,15 +56,8 @@ public partial class TrackerView : UserControl
     /// <summary>Which letter sounds which note.</summary>
     private readonly IKeyboardNoteMap _keys = new KeyboardNoteMap();
 
-    /// <summary>
-    /// Which note each letter key is currently sounding, so its release names the same note.
-    /// </summary>
-    /// <remarks>
-    /// Read back rather than worked out again from the key: the octave can be changed between
-    /// a press and its release, and a release that named a different note would leave the first
-    /// one held for the rest of the session and every note after it read as part of a chord.
-    /// </remarks>
-    private readonly Dictionary<Key, Note> _typed = new();
+    /// <summary>The letters, played and written as notes in the note column.</summary>
+    private readonly ITypedNotes _typed = new TypedNotes();
 
     /// <summary>Where the pattern has to sit for the cursor to stay on the middle.</summary>
     private readonly IViewportScroller _scroll = new ViewportScroller();
@@ -131,6 +123,7 @@ public partial class TrackerView : UserControl
             if (metrics.CharWidth > 0) Header.CharWidth = metrics.CharWidth;
             Header.RowHeight = Grid.RowPixels;
             Header.Columns = metrics.Columns;
+            Header.ShowsTempo = metrics.ShowsTempo;
         };
 
         GridScroll.GetObservable(ScrollViewer.ViewportProperty)
@@ -935,8 +928,10 @@ public partial class TrackerView : UserControl
     /// </remarks>
     private void OnGridLostFocus(object? sender, RoutedEventArgs e)
     {
-        _typed.Clear();
-        ViewModel?.LetAllNotes();
+        if (ViewModel is not { } vm) return;
+
+        _typed.LetAll(vm);
+        vm.LetAllNotes();
     }
 
     /// <summary>
@@ -954,9 +949,7 @@ public partial class TrackerView : UserControl
     /// </remarks>
     private void OnGridKeyUp(object? sender, KeyEventArgs e)
     {
-        if (!_typed.Remove(e.Key, out var note)) return;
-
-        ViewModel?.Plays.Let(JingleBox2.Midi.MidiRouter.TheHand, note);
+        if (ViewModel is { } vm) _typed.Let(e.Key, vm);
     }
 
     /// <summary>
@@ -1054,12 +1047,8 @@ var asked = Keys.Find(e.Key, e.KeyModifiers);
                 return;
             }
 
-            if (_keys.NoteFor(key, vm.Octave) is Note note)
-            {
-                _typed[e.Key] = note;
-                vm.EnterNote(note);
-                e.Handled = true;
-            }
+            if (_typed.Press(e.Key, vm, repeats: true)) e.Handled = true;
+
             return;
         }
 

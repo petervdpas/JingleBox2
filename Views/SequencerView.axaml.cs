@@ -8,12 +8,16 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Reactive;
 using JingleBox2.Audio.Records;
+using JingleBox2.Shortcuts;
+using JingleBox2.Shortcuts.Enums;
+using JingleBox2.Shortcuts.Interfaces;
 using JingleBox2.Tracker;
 using JingleBox2.Tracker.Records;
 using JingleBox2.UI;
 using JingleBox2.UI.Interfaces;
 using JingleBox2.ViewModels;
 using JingleBox2.ViewModels.Enums;
+using JingleBox2.Views.Interfaces;
 
 namespace JingleBox2.Views;
 
@@ -52,8 +56,13 @@ public partial class SequencerView : UserControl
         Ruler.Marked += line => _page?.Mark(line);
         Ruler.Looped += (from, to) => _page?.Tracker.MarkLoop(from, to);
         Ruler.Picked += slot => _page?.ShowSlot(slot);
+        Ruler.Asked += (slot, line) => _page?.PickSlotAt(slot, line);
         Ruler.Moved += (from, to) => _page?.MoveSlot(from, to);
         Ruler.Resized += (slot, length) => _page?.ResizeSlot(slot, length);
+
+        Tempo.Added += line => _page?.Tracker.AddTempo(line);
+        Tempo.Moved += (from, to, bpm, begins) => _page?.Tracker.MoveTempo(from, to, bpm, begins) ?? -1;
+        Tempo.Removed += line => _page?.Tracker.RemoveTempo(line);
 
         Lanes.Pressed += (block, also) => _page?.Pick(block, also);
         Lanes.Placed += OnPlaced;
@@ -64,7 +73,13 @@ public partial class SequencerView : UserControl
         Lanes.Framed += blocks => _page?.PickAll(blocks);
         Lanes.KeyDown += OnLaneKey;
 
-        RollBars.Marked += line => _page?.Mark(_page.InSong(line));
+        RollBars.Marked += line =>
+        {
+            _page?.PickNoLines();
+            _page?.Mark(_page.InSong(line));
+        };
+        RollBars.Swept += (from, to) => _page?.PickLines(from, to);
+        RollBars.Asked += line => _page?.PickLinesAt(line);
 
         Roll.Drawn += (line, length, key) => _page?.Draw(line, length, key);
         Roll.Changed += (from, to, copy) => _page?.Change(from, to, copy);
@@ -318,6 +333,82 @@ public partial class SequencerView : UserControl
         if (row is Control there) there.Cursor = OverTake;
     }
 
+    /// <summary>The letters, played on the track being worked on.</summary>
+    private readonly ITypedNotes _typed = new TypedNotes();
+
+    /// <summary>The pattern's keys, of which the octave's are answered here too.</summary>
+    private static readonly IPatternKeys Pattern = new PatternKeys();
+
+    /// <summary>The window whose keys are being heard while this page is on screen.</summary>
+    private TopLevel? _window;
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The keys are heard on the window, since the letters play whatever on this page was clicked
+    /// last, and right after the page is opened nothing on it has the keyboard yet.
+    /// </remarks>
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+
+        _window = TopLevel.GetTopLevel(this);
+        _window?.AddHandler(KeyDownEvent, OnLetterDown, RoutingStrategies.Bubble);
+        _window?.AddHandler(KeyUpEvent, OnLetterUp, RoutingStrategies.Tunnel, handledEventsToo: true);
+
+        if (_window is Window window) window.Deactivated += OnLettersLost;
+    }
+
+    /// <inheritdoc/>
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+
+        _window?.RemoveHandler(KeyDownEvent, OnLetterDown);
+        _window?.RemoveHandler(KeyUpEvent, OnLetterUp);
+
+        if (_window is Window window) window.Deactivated -= OnLettersLost;
+
+        _window = null;
+        OnLettersLost(null, EventArgs.Empty);
+    }
+
+    /// <summary>A letter plays the track being worked on, and the octave's keys move the letters.</summary>
+    /// <remarks>
+    /// Not while something is being typed. A held key counts once here: on a page with no lines to
+    /// step down, its repeats would only write the same note over and over while record is armed.
+    /// </remarks>
+    private void OnLetterDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || _page is not { IsShown: true } page || _window is null || DeckKeys.Focused(_window)) return;
+
+        switch (Pattern.Find(e.Key, e.KeyModifiers))
+        {
+            case PatternAction.OctaveUp: StepOctave(page, 1); e.Handled = true; return;
+            case PatternAction.OctaveDown: StepOctave(page, -1); e.Handled = true; return;
+        }
+
+        if (e.KeyModifiers == KeyModifiers.None && _typed.Press(e.Key, page.Tracker, repeats: false)) e.Handled = true;
+    }
+
+    /// <summary>Moves the letters an octave and says which one they are in, since this page does not show it.</summary>
+    private static void StepOctave(SequencerViewModel page, int by)
+    {
+        page.Tracker.StepOctave(by);
+        page.Tracker.Status = "The letters play from octave " + page.Tracker.Octave;
+    }
+
+    /// <summary>The key came up, wherever the keyboard went since.</summary>
+    private void OnLetterUp(object? sender, KeyEventArgs e)
+    {
+        if (_page is { } page) _typed.Let(e.Key, page.Tracker);
+    }
+
+    /// <summary>The page or the window went, and with it the keys coming up.</summary>
+    private void OnLettersLost(object? sender, EventArgs e)
+    {
+        if (_page is { } page) _typed.LetAll(page.Tracker);
+    }
+
     /// <summary>What the keys do while the blocks have the keyboard.</summary>
     private void OnLaneKey(object? sender, KeyEventArgs e)
     {
@@ -339,13 +430,19 @@ public partial class SequencerView : UserControl
             (Key.Right, KeyModifiers.None) => () => page.MoveBlocks(step, 0, copy: false),
             (Key.Up, KeyModifiers.None) => () => page.MoveBlocks(0, -1, copy: false),
             (Key.Down, KeyModifiers.None) => () => page.MoveBlocks(0, 1, copy: false),
+            (Key.Up, KeyModifiers.Shift) => () => page.TransposeBlocks(Octave),
+            (Key.Down, KeyModifiers.Shift) => () => page.TransposeBlocks(-Octave),
             _ => null
         };
 
         Answer(e, wanted);
     }
 
+    /// <summary>How far Alt and an arrow move a note off the grid, in lines.</summary>
+    private const double DriftStep = 1.0 / 16;
+
     /// <summary>What the keys do while the roll has the keyboard.</summary>
+    /// <remarks>The tools go with shift, because a letter on its own is a note.</remarks>
     private void OnRollKey(object? sender, KeyEventArgs e)
     {
         if (_page is not { } page) return;
@@ -360,16 +457,18 @@ public partial class SequencerView : UserControl
             (Key.A, KeyModifiers.Control) => page.SelectAll,
             (Key.E, KeyModifiers.Control) => page.SplitNotes,
             (Key.J, KeyModifiers.Control) => page.JoinNotes,
-            (Key.L, KeyModifiers.None) => page.Legato,
-            (Key.Q, KeyModifiers.None) => () => page.QuantizeCommand.Execute(null),
-            (Key.B, KeyModifiers.None) => () => page.Turn(RollTool.Draw),
-            (Key.E, KeyModifiers.None) => () => page.Turn(RollTool.Erase),
-            (Key.V, KeyModifiers.None) => () => page.Tool = RollTool.Select,
+            (Key.L, KeyModifiers.Shift) => page.Legato,
+            (Key.Q, KeyModifiers.Shift) => () => page.QuantizeCommand.Execute(null),
+            (Key.B, KeyModifiers.Shift) => () => page.Turn(RollTool.Draw),
+            (Key.E, KeyModifiers.Shift) => () => page.Turn(RollTool.Erase),
+            (Key.V, KeyModifiers.Shift) => () => page.Tool = RollTool.Select,
             (Key.Escape, KeyModifiers.None) => () =>
             {
                 page.Tool = RollTool.Select;
                 page.Selected = Array.Empty<RollNote>();
             },
+            (Key.Left, KeyModifiers.Alt) => () => page.Drift(-DriftStep),
+            (Key.Right, KeyModifiers.Alt) => () => page.Drift(DriftStep),
             (Key.Left, KeyModifiers.Shift) => () => page.Lengthen(-1),
             (Key.Right, KeyModifiers.Shift) => () => page.Lengthen(1),
             (Key.Up, KeyModifiers.Control) => () => page.Louder(page.Selected, LouderStep),
@@ -463,6 +562,18 @@ public partial class SequencerView : UserControl
     /// <inheritdoc cref="OnRepeatBlocks"/>
     private void OnDeleteBlocks(object? sender, RoutedEventArgs e) => _page?.DeleteBlocks();
 
+    /// <inheritdoc cref="OnRepeatBlocks"/>
+    private void OnBlocksUp(object? sender, RoutedEventArgs e) => _page?.TransposeBlocks(1);
+
+    /// <inheritdoc cref="OnRepeatBlocks"/>
+    private void OnBlocksDown(object? sender, RoutedEventArgs e) => _page?.TransposeBlocks(-1);
+
+    /// <inheritdoc cref="OnRepeatBlocks"/>
+    private void OnBlocksOctaveUp(object? sender, RoutedEventArgs e) => _page?.TransposeBlocks(Octave);
+
+    /// <inheritdoc cref="OnRepeatBlocks"/>
+    private void OnBlocksOctaveDown(object? sender, RoutedEventArgs e) => _page?.TransposeBlocks(-Octave);
+
     /// <summary>Cuts the picked notes.</summary>
     private void OnCutNotes(object? sender, RoutedEventArgs e) => _page?.CutNotes();
 
@@ -503,7 +614,7 @@ public partial class SequencerView : UserControl
     }
 
     /// <summary>
-    /// A track's instrument was pressed: what is in the song, what can be added to it, and taking
+    /// A track's instrument was pressed: opening it and the effects after it, what is in the song, what can be added to it, and taking
     /// the instrument or the whole track away.
     /// </summary>
     private void OnInstrument(object? sender, EventArgs e)
@@ -514,13 +625,15 @@ public partial class SequencerView : UserControl
         var lines = new List<object>();
 
         page.Tracker.PickTrack(track);
+        lines.AddRange(Opening(page.Tracker.TrackEffect));
+
+        if (lines.Count > 0) lines.Add(new Separator());
 
         if (page.Tracker.Song.IsAudio(track))
         {
-            new MenuFlyout
-            {
-                ItemsSource = new[] { Line("Remove track", () => page.Tracker.RemoveTrack(track), enabled: page.Tracker.TrackCount > Song.MinTrackCount) }
-            }.ShowAt(header);
+            lines.Add(Line("Remove track", () => page.Tracker.RemoveTrack(track), enabled: page.Tracker.TrackCount > Song.MinTrackCount));
+
+            new MenuFlyout { ItemsSource = lines }.ShowAt(header);
 
             return;
         }
@@ -531,7 +644,7 @@ public partial class SequencerView : UserControl
 
         if (page.Offers?.Invoke() is { Count: > 0 } offered)
         {
-            if (lines.Count > 0) lines.Add(new Separator());
+            if (page.Tracker.Instruments.Count > 0) lines.Add(new Separator());
 
             lines.Add(new MenuItem
             {
@@ -540,12 +653,25 @@ public partial class SequencerView : UserControl
             });
         }
 
-        if (lines.Count > 0) lines.Add(new Separator());
+        if (lines.Count > 0 && lines[^1] is not Separator) lines.Add(new Separator());
 
         lines.Add(Line("No instrument", () => page.Tracker.ClearTrackInstrument(track), enabled: page.Tracker.InstrumentOn(track) is not null));
         lines.Add(Line("Remove track", () => page.Tracker.RemoveTrack(track), enabled: page.Tracker.TrackCount > Song.MinTrackCount));
 
         new MenuFlyout { ItemsSource = lines }.ShowAt(header);
+    }
+
+    /// <summary>The lines that open what a track plays and each effect after it, in the order of its chain.</summary>
+    /// <param name="chain">The track's chain.</param>
+    private IEnumerable<MenuItem> Opening(PluginChainViewModel chain)
+    {
+        if (_window is not Window owner) yield break;
+
+        if (chain.Instrument is { } instrument)
+            yield return Line("Open " + instrument.Instrument.Name, () => PluginStrip.Open(instrument, owner));
+
+        foreach (var device in chain.Devices)
+            yield return Line("Open " + device.Name, () => PluginStrip.Open(device, owner), enabled: !device.IsBypassed);
     }
 
     /// <summary>One line of that menu, ticked where it is the one in force.</summary>

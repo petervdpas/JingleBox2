@@ -535,7 +535,7 @@ public class NoteColumnTests
         var plain = new PatternMetrics(8, 16, 4);
         var wide = new PatternMetrics(8, 16, 4, 0, 0, new NoteColumns(new[] { 3, 1, 1, 1 }));
 
-        Assert.Equal(plain.ContentWidth + 2 * plain.NoteColumnWidth, wide.ContentWidth);
+        Assert.Equal(plain.ContentWidth + 2 * plain.NoteColumnWidth(0), wide.ContentWidth);
     }
 
     /// <summary>A copied chord is put back whole.</summary>

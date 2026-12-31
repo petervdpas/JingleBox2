@@ -51,7 +51,7 @@ changes how fast the song plays, and the MIDI clock sent to other gear and the t
 plugins are told follow it; the tempo saved with the song stays as it is. While the song
 plays, the BPM box above the pattern shows the tempo it is playing at, in colour when the
 lane has moved it, and goes back to the song's own when it stops. Typing `T` and two
-digits into a cell writes a step into this lane.
+digits into a cell writes a step into this lane, and SEQUENCER shows it under the bars.
 
 Lanes play whichever page is in front. A knob in your hand only reaches the mixer while
 the mixer is showing, so one turn cannot move two things at once, but a lane is the song

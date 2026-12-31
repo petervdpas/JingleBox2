@@ -103,6 +103,19 @@ public interface ITrackerPlayer : IDisposable
     TrackerPosition NearestLine(long timestamp);
 
     /// <summary>
+    /// The line a moment falls in and how far into it, in 256ths of a line, while playing.
+    /// </summary>
+    /// <remarks>
+    /// For writing a note exactly when it was played, on a track that shows its delay column. The
+    /// line is the one the moment is inside and not the nearest, since the delay says the rest: a
+    /// note struck a hair ahead of a line is late in the line before. A moment is asked about a
+    /// little after it passed, so the line before the one being played is remembered for it.
+    /// Stopped or paused, the answer is the line the transport is on, with no delay.
+    /// </remarks>
+    /// <param name="timestamp">The moment, as <c>Stopwatch.GetTimestamp</c> gives it.</param>
+    (TrackerPosition Position, int Delay) MomentAt(long timestamp);
+
+    /// <summary>
     /// Carries the playing song on from another line at its next step, without stopping it.
     /// </summary>
     /// <remarks>

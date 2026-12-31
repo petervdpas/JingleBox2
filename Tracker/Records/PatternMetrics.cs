@@ -25,6 +25,7 @@ namespace JingleBox2.Tracker.Records;
 /// <param name="Columns">
 /// How many note columns each track shows, which is what makes tracks different widths.
 /// </param>
+/// <param name="ShowsTempo">Whether there is room beside the line numbers for the song's tempo.</param>
 /// <remarks>
 /// Nothing here is the same width as its neighbour any more. A track is as wide as the note
 /// columns it shows, so every horizontal question is a walk from the left rather than a
@@ -33,36 +34,40 @@ namespace JingleBox2.Tracker.Records;
 /// </remarks>
 public readonly record struct PatternMetrics(
     double CharWidth, double RowHeight, int TrackCount, double TopPad = 0, double BottomPad = 0,
-    NoteColumns Columns = default)
+    NoteColumns Columns = default, bool ShowsTempo = false)
 {
+    /// <summary>Characters a tempo beside a line number takes, the blank before it included.</summary>
+    public const int TempoChars = 4;
+
     /// <summary>Digits in the line number gutter.</summary>
     public const int LineNumberChars = 3;
 
     /// <summary>Blank characters between a track's divider and its columns, each side.</summary>
     public const double TrackPadChars = 1;
 
-    /// <summary>Characters per stop: note, instrument, volume, the command's letter and its amount.</summary>
-    public static readonly int[] ColumnWidths = { 3, 2, 2, 1, 2 };
+    /// <summary>Characters per stop: note, instrument, volume, delay, the command's letter and its amount.</summary>
+    public static readonly int[] ColumnWidths = { 3, 2, 2, 2, 1, 2 };
 
     /// <summary>
     /// Blank characters after each stop: one, except after a command's letter, since the letter and
     /// its amount are one command and read as <c>Q06</c>.
     /// </summary>
-    public static readonly int[] ColumnGaps = { 1, 1, 1, 0, 1 };
+    public static readonly int[] ColumnGaps = { 1, 1, 1, 1, 0, 1 };
 
     /// <summary>The line number gutter, plus the blank character after it.</summary>
-    public double GutterWidth => (LineNumberChars + 1) * CharWidth;
+    public double GutterWidth => (LineNumberChars + 1 + (ShowsTempo ? TempoChars : 0)) * CharWidth;
 
-    /// <summary>One note column: its five stops and the gap after each of them.</summary>
-    public double NoteColumnWidth
+    /// <summary>One stop on a track and the gap after it, or nought where the track does not show it.</summary>
+    private double Room(int track, int stop) =>
+        Columns.Shows(track, (CellColumn)stop) ? (ColumnWidths[stop] + ColumnGaps[stop]) * CharWidth : 0;
+
+    /// <summary>One note column of a track: the stops it shows and the gap after each of them.</summary>
+    public double NoteColumnWidth(int track)
     {
-        get
-        {
-            double chars = 0;
-            for (int i = 0; i < ColumnWidths.Length; i++) chars += ColumnWidths[i] + ColumnGaps[i];
+        double width = 0;
+        for (int i = 0; i < ColumnWidths.Length; i++) width += Room(track, i);
 
-            return chars * CharWidth;
-        }
+        return width;
     }
 
     /// <summary>One track, divider padding and column gaps included.</summary>
@@ -71,7 +76,7 @@ public readonly record struct PatternMetrics(
     /// as it has, and the one beside it need not have as many.
     /// </remarks>
     public double TrackWidth(int track) =>
-        TrackPadChars * 2 * CharWidth + Columns.On(track) * NoteColumnWidth;
+        TrackPadChars * 2 * CharWidth + Columns.On(track) * NoteColumnWidth(track);
 
     /// <summary>The gutter and every track, which is how wide the grid needs to be.</summary>
     public double ContentWidth
@@ -110,7 +115,7 @@ public readonly record struct PatternMetrics(
 
     /// <summary>Left edge of one of a track's note columns.</summary>
     public double NoteColumnX(int track, int noteColumn) =>
-        TrackX(track) + noteColumn * NoteColumnWidth;
+        TrackX(track) + noteColumn * NoteColumnWidth(track);
 
     /// <summary>Left edge of one field of one note column of one track.</summary>
     public double ColumnX(int track, CellColumn column, int noteColumn = 0)
@@ -118,7 +123,7 @@ public readonly record struct PatternMetrics(
         double x = NoteColumnX(track, noteColumn);
 
         for (int i = 0; i < (int)column; i++)
-            x += (ColumnWidths[i] + ColumnGaps[i]) * CharWidth;
+            x += Room(track, i);
 
         return x;
     }
@@ -167,11 +172,11 @@ public readonly record struct PatternMetrics(
     public int NoteColumnAt(double x, int track)
     {
         int columns = Columns.On(track);
-        if (columns <= 1 || NoteColumnWidth <= 0) return 0;
+        if (columns <= 1 || NoteColumnWidth(track) <= 0) return 0;
 
         double inside = x - TrackX(track);
 
-        return Math.Clamp((int)Math.Floor(inside / NoteColumnWidth), 0, columns - 1);
+        return Math.Clamp((int)Math.Floor(inside / NoteColumnWidth(track)), 0, columns - 1);
     }
 
     /// <summary>Which column of <paramref name="track"/> the point falls on.</summary>
@@ -187,7 +192,7 @@ public readonly record struct PatternMetrics(
 
         for (int i = 0; i < ColumnWidths.Length; i++)
         {
-            edge += (ColumnWidths[i] + ColumnGaps[i]) * CharWidth;
+            edge += Room(track, i);
             if (inside < edge) return (CellColumn)i;
         }
 

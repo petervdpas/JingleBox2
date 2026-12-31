@@ -1,3 +1,6 @@
+using System.Linq;
+using Avalonia.Input;
+using JingleBox2.Views;
 using System.Collections.ObjectModel;
 using JingleBox2.Audio.Records;
 using JingleBox2.Midi;
@@ -63,6 +66,70 @@ public class TypedNoteLightsTests
 
         tracker.Plays.Press(MidiRouter.TheHand, new Note(48), 100);
         tracker.Plays.Let(MidiRouter.TheHand, new Note(48));
+    }
+
+    /// <summary>A letter let go of ends the note it started, though the octave moved in between.</summary>
+    [Fact]
+    public void A_letter_lets_go_of_the_note_it_started()
+    {
+        var tracker = Bench();
+        var typed = new TypedNotes();
+        tracker.Octave = 4;
+
+        Assert.True(typed.Press(Key.Z, tracker, repeats: false));
+        Assert.True(tracker.MidiKeys!.Holds(48));
+
+        tracker.StepOctave(1);
+
+        Assert.True(typed.Let(Key.Z, tracker));
+        Assert.False(tracker.MidiKeys.Holds(48));
+        Assert.False(typed.Let(Key.Z, tracker));
+    }
+
+    /// <summary>Letting go of everything ends every letter that was down.</summary>
+    [Fact]
+    public void Letting_all_go_leaves_nothing_held()
+    {
+        var tracker = Bench();
+        var typed = new TypedNotes();
+        tracker.Octave = 4;
+
+        typed.Press(Key.Z, tracker, repeats: false);
+        typed.Press(Key.C, tracker, repeats: false);
+        typed.LetAll(tracker);
+
+        Assert.False(tracker.MidiKeys!.Holds(48));
+        Assert.False(tracker.MidiKeys.Holds(52));
+    }
+
+    /// <summary>A held letter writes once where repeats do not count, and a line each where they do.</summary>
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 3)]
+    public void A_held_letter_writes_as_often_as_it_is_asked_to(bool repeats, int written)
+    {
+        var tracker = Bench();
+        var typed = new TypedNotes();
+        tracker.IsRecording = true;
+
+        for (int press = 0; press < 3; press++) typed.Press(Key.Z, tracker, repeats);
+
+        var pattern = tracker.CurrentPattern!;
+
+        Assert.Equal(written, Enumerable.Range(0, pattern.Lines).Count(line => pattern[line, 0].Note.IsPlayable));
+    }
+
+    /// <summary>A key that is no note is somebody else's, and one out of range is still the keyboard's.</summary>
+    [Fact]
+    public void Only_the_keyboards_own_keys_are_taken()
+    {
+        var tracker = Bench();
+        var typed = new TypedNotes();
+        tracker.Octave = 9;
+
+        Assert.False(typed.Press(Key.Delete, tracker, repeats: false));
+        Assert.True(typed.Press(Key.P, tracker, repeats: false));
+        Assert.False(typed.Let(Key.P, tracker));
     }
 
     /// <summary>A tracker with a monitor on it, which is how the application wires one.</summary>

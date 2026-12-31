@@ -98,6 +98,26 @@ dotnet publish -c Release -r linux-x64  # Publish for Linux
   `IStretch` reads it at its own pitch and splices, and `SampleData.Attacks`, found as a recording
   is loaded, is what it may never splice across: without them a drum hit is passed over or heard
   twice. At the recording's own tempo what comes out is the recording, sample for sample
+- **`RollNote.Lasts` is a retrigger or arpeggio written on every line its note is held.** Those two
+  act on their own line only, `TrackerCommand.IsPerLine`, and on the roll a note is one thing, so
+  the roll writes them for its whole length and keeps them there as it is moved, stretched or
+  copied. One on the first line alone, typed on TRACKER, stays on the first line
+- **A repeat is the slot's `SlotRepeat` on both pages.** SEQUENCER picks lines over the roll,
+  `SequencerViewModel.Stretch`, and writes through the tracker's `LoopLines`, `UnloopLines`,
+  `RepeatSlot` and `ClearRepeats`, which take a slot. `RepeatBand` draws one on both rulers, and
+  the song is never drawn longer for it
+- **The song's tempo is one lane, `Song.Tempo`, drawn in three places**: the mixer's Tempo lane,
+  `TempoRow` under the sequencer's bars, and the numbers beside the pattern's line numbers.
+  `ITempoPoints` says it in beats a minute and `TrackerViewModel.ReadTempo` tells the pages after
+  every edit. A `T` in a cell of an older song goes into the lane as the song is put in order
+- **The delay column is `TrackerCell.Delay`, 256ths of a line, nought being blank**, which is
+  Renoise's own. `TrackMix.ShowsDelay` says whether a track shows it, and it is played either way.
+  `LineCommands` moves the whole cell: `TickEvent.Late` is what the delay adds, and a command is
+  told only the ticks left after it, so nothing reaches the next line. A note played in goes
+  through `ITrackerPlayer.MomentAt` where the column is shown and `NearestLine` where it is not.
+  In the file the delays are a list of their own, `PatternDocument.Delays`, so an older build still
+  reads every note. `RollNote.Begins` and `Stops` are where a note is heard, and every picture of
+  one draws from those
 - `IPianoRoll` reads a track's cells as notes with a length and writes them back, a note's length
   being a note off in its column, and the rule it keeps is that an edit to one note leaves every
   other note as it was. `IRollDrag` is what a drag comes to in lines. `INoteEdit` is what a command on picked

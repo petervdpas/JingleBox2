@@ -267,6 +267,31 @@ public sealed class PatternGrid : ThemedControl
     /// <remarks>Measured in <see cref="EnsureMetrics"/> rather than assumed.</remarks>
     private double _charWidth = 8;
 
+    /// <inheritdoc cref="Tempos"/>
+    public static readonly StyledProperty<IReadOnlyList<TempoPoint>?> TemposProperty =
+        AvaloniaProperty.Register<PatternGrid, IReadOnlyList<TempoPoint>?>(nameof(Tempos));
+
+    /// <summary>
+    /// The song's tempo points in this pattern, written beside their line numbers, or nothing for
+    /// a song at one tempo, which takes no room for them.
+    /// </summary>
+    public IReadOnlyList<TempoPoint>? Tempos
+    {
+        get => GetValue(TemposProperty);
+        set => SetValue(TemposProperty, value);
+    }
+
+    /// <inheritdoc cref="Delays"/>
+    public static readonly StyledProperty<IReadOnlyList<bool>?> DelaysProperty =
+        AvaloniaProperty.Register<PatternGrid, IReadOnlyList<bool>?>(nameof(Delays));
+
+    /// <summary>Whether each track shows its delay column, or nothing for none of them.</summary>
+    public IReadOnlyList<bool>? Delays
+    {
+        get => GetValue(DelaysProperty);
+        set => SetValue(DelaysProperty, value);
+    }
+
     /// <summary>The lettering size, taken from the row height so the two cannot disagree.</summary>
     private double _fontSize = 13;
 
@@ -280,7 +305,7 @@ public sealed class PatternGrid : ThemedControl
     /// the cells really are.
     /// </remarks>
     public PatternMetrics Metrics =>
-        new(_charWidth, RowPixels, Pattern?.TrackCount ?? 0, Pad, Pad, Widths);
+        new(_charWidth, RowPixels, Pattern?.TrackCount ?? 0, Pad, Pad, Widths, Tempos is not null);
 
     /// <summary>How many note columns each track of the bound pattern shows.</summary>
     /// <remarks>
@@ -296,7 +321,7 @@ public sealed class PatternGrid : ThemedControl
             var counts = new int[pattern.TrackCount];
             for (int track = 0; track < counts.Length; track++) counts[track] = pattern.ColumnsOn(track);
 
-            return new NoteColumns(counts);
+            return new NoteColumns(counts, Delays);
         }
     }
 
@@ -373,6 +398,15 @@ public sealed class PatternGrid : ThemedControl
             change.Property == HalfViewProperty)
         {
             PlaceCursor();
+
+            return;
+        }
+
+        if (change.Property == DelaysProperty || change.Property == TemposProperty)
+        {
+            PlaceCursor();
+            InvalidateMeasure();
+            InvalidateVisual();
 
             return;
         }
@@ -479,6 +513,11 @@ public sealed class PatternGrid : ThemedControl
             DrawRow(context, metrics, pattern, line, y, text, muted);
         }
 
+        foreach (var point in Tempos ?? Array.Empty<TempoPoint>())
+            if (point.Line < pattern.Lines)
+                DrawText(context, Math.Round(point.Bpm).ToString("0", CultureInfo.InvariantCulture).PadLeft(3),
+                    PatternMetrics.LineNumberChars * metrics.CharWidth, metrics.RowY(point.Line), palette.Accent);
+
         DrawTrackSeparators(context, metrics, palette, pattern.TrackCount, contentHeight);
         DrawDropTarget(context, metrics, palette, contentHeight);
     }
@@ -512,6 +551,11 @@ public sealed class PatternGrid : ThemedControl
                 DrawText(context, cell.VolumeText,
                     metrics.ColumnX(track, CellColumn.Volume, column), y,
                     cell.Volume == TrackerCell.NoVolume ? muted : text);
+
+                if (metrics.Columns.ShowsDelay(track))
+                    DrawText(context, cell.DelayText,
+                        metrics.ColumnX(track, CellColumn.Delay, column), y,
+                        cell.Delay == 0 ? muted : text);
 
                 DrawText(context, cell.Effect.ToString(),
                     metrics.ColumnX(track, CellColumn.Effect, column), y,

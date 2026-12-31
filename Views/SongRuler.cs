@@ -17,7 +17,9 @@ namespace JingleBox2.Views;
 /// </summary>
 /// <remarks>
 /// Click the bars to put the marker there, drag along them for a loop. Drag a pattern to move it
-/// along the song with everything in it, and its right end to make it longer or shorter.
+/// along the song with everything in it, and its right end to make it longer or shorter. What goes
+/// round has a band over it: part of a pattern with its count at the end, and a whole pattern with
+/// its count after the name.
 /// </remarks>
 public sealed class SongRuler : ThemedControl
 {
@@ -78,6 +80,9 @@ public sealed class SongRuler : ThemedControl
     /// <summary>A pattern was pressed.</summary>
     public event Action<int>? Picked;
 
+    /// <summary>A menu is asked for on a slot, at a line of its pattern.</summary>
+    public event Action<int, int>? Asked;
+
     /// <summary>A pattern was dragged to the place of another.</summary>
     public event Action<int, int>? Moved;
 
@@ -89,6 +94,9 @@ public sealed class SongRuler : ThemedControl
 
     /// <summary>When a press has become a drag.</summary>
     private readonly IPointerDrag _begun = new PointerDrag();
+
+    /// <summary>What a stretch that goes round is drawn with.</summary>
+    private readonly RepeatBand _band = new();
 
     /// <summary>The bars.</summary>
     private readonly BarRules _rules = new();
@@ -150,6 +158,14 @@ public sealed class SongRuler : ThemedControl
         base.OnPointerPressed(e);
 
         _from = e.GetPosition(this);
+
+        if (e.GetCurrentPoint(this).Properties.IsRightButtonPressed)
+        {
+            if (SlotAt(_from) is { } asked) Asked?.Invoke(asked.Slot, (int)Math.Floor(LineAt(_from)) - asked.Start);
+
+            return;
+        }
+
         _held = EndAt(_from) ?? SlotAt(_from);
         _over = _held?.Slot ?? -1;
         _dragging = false;
@@ -264,12 +280,37 @@ public sealed class SongRuler : ThemedControl
 
             context.DrawRectangle(palette.RowShade(slot.Slot == Slot ? (byte)48 : (byte)20), wanted ? target : frame, cell, 3, 3);
 
-            if (cell.Width < 16) continue;
+            if (slot.Repeat.Times > 1) context.FillRectangle(palette.AccentTint(70), cell, 3);
 
-            var said = new FormattedText(slot.Pattern + (slot.Repeat.Length > 0 ? "  " + slot.Repeat : ""),
-                CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Typeface.Default, 10, palette.MutedBrush)
+            if (slot.Repeat.Last >= 0)
             {
-                MaxTextWidth = cell.Width - 8, MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis
+                double from = (slot.Start + slot.Repeat.Last + 1) * LineWidth - ScrollOffset;
+
+                context.FillRectangle(new SolidColorBrush(ThemePalette.Alpha(palette.Surface, 0xB0)), new Rect(from, cell.Y, Math.Max(0, cell.Right - from), cell.Height));
+            }
+
+            double room = cell.Right;
+
+            foreach (var loop in slot.Repeat.Lines())
+            {
+                var part = new Rect((slot.Start + loop.From) * LineWidth - ScrollOffset + 1, cell.Y,
+                                    Math.Max(2, (loop.To + 1 - loop.From) * LineWidth - 2), cell.Height);
+
+                _band.Draw(context, palette, part);
+                room = Math.Min(room, _band.Count(context, palette, part, loop.Times));
+            }
+
+            if (room - cell.X < 16) continue;
+
+            string words = slot.Pattern
+                + (slot.Repeat.Times > 1 ? "  \u00d7" + slot.Repeat.Times.ToString(CultureInfo.InvariantCulture) : "")
+                + (slot.Repeat.Last >= 0 ? "  to " + slot.Repeat.Last.ToString("00", CultureInfo.InvariantCulture) : "");
+
+            var said = new FormattedText(words,
+                CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Typeface.Default, 10,
+                slot.Repeat.Times > 1 ? palette.TextBrush : palette.MutedBrush)
+            {
+                MaxTextWidth = room - cell.X - 8, MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis
             };
 
             context.DrawText(said, new Point(cell.X + 5, cell.Y + (cell.Height - said.Height) / 2));

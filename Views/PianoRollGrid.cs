@@ -13,6 +13,9 @@ using JingleBox2.Tracker.Records;
 using JingleBox2.UI;
 using JingleBox2.UI.Interfaces;
 using JingleBox2.ViewModels.Enums;
+using System.Globalization;
+using JingleBox2.Tracker.Commands;
+using JingleBox2.ViewModels;
 
 namespace JingleBox2.Views;
 
@@ -181,6 +184,9 @@ public sealed class PianoRollGrid : ThemedControl
     /// <summary>Whether the press has moved far enough to be a drag.</summary>
     private bool _dragging;
 
+    /// <summary>Whether Shift is held, which goes off the grid.</summary>
+    private bool _free;
+
     /// <summary>Whether Control is held, which leaves a copy.</summary>
     private bool _copy;
 
@@ -234,13 +240,13 @@ public sealed class PianoRollGrid : ThemedControl
         var key = KeyAt(at.Y);
 
         return (Notes ?? Array.Empty<RollNote>())
-            .Where(note => note.Note == key && line >= note.Line && line < note.End)
+            .Where(note => note.Note == key && line >= note.Begins && line < Math.Max(note.Stops, note.Begins + Least(LineWidth)))
             .OrderBy(note => IsPicked(note) ? 0 : 1).Select(note => (RollNote?)note).FirstOrDefault();
     }
 
     /// <summary>Whether a place on a note is its left end, which is what changes where it starts.</summary>
     private bool OnStart(RollNote note, Point at) =>
-        at.X - note.Line * LineWidth <= Math.Min(Edge, note.Length * LineWidth / 3);
+        at.X - note.Begins * LineWidth <= Math.Min(Edge, (note.Stops - note.Begins) * LineWidth / 3);
 
     /// <summary>What the pointer looks like at a place, which says what a press there would do.</summary>
     private Cursor? Over(Point at)
@@ -280,7 +286,7 @@ public sealed class PianoRollGrid : ThemedControl
 
     /// <summary>Whether a place on a note is its right end, which is what changes its length.</summary>
     private bool OnEnd(RollNote note, Point at) =>
-        note.End * LineWidth - at.X <= Math.Min(Edge, note.Length * LineWidth / 3);
+        note.Stops * LineWidth - at.X <= Math.Min(Edge, (note.Stops - note.Begins) * LineWidth / 3);
 
     /// <inheritdoc/>
     protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -310,7 +316,7 @@ public sealed class PianoRollGrid : ThemedControl
 
         _from = _at = at;
         _dragging = false;
-        _copy = _drop = _again = false;
+        _copy = _drop = _again = _free = false;
 
         if (Tool == RollTool.Erase)
         {
@@ -370,6 +376,7 @@ public sealed class PianoRollGrid : ThemedControl
         _at = at;
         _dragging |= _begun.Begun(_from.X, _from.Y, at.X, at.Y);
         _copy = _hold == Hold.Notes && (e.KeyModifiers & KeyModifiers.Control) != 0;
+        _free = (e.KeyModifiers & KeyModifiers.Shift) != 0;
 
         Land();
 
@@ -393,13 +400,17 @@ public sealed class PianoRollGrid : ThemedControl
                     TrackerCell.NoInstrument, TrackerCell.NoVolume, false)
             };
         }
+        else if (_dragging && _free && _hold == Hold.Ends)
+            _landing = _held.Select(note => _drag.Ended(note, by, Lines)).ToList();
+        else if (_dragging && _free && _hold == Hold.Starts)
+            _landing = _held.Select(note => _drag.Started(note, by, Lines)).ToList();
         else if (_dragging && _hold == Hold.Ends)
         {
             _landing = _held.Select(note =>
             {
                 var (line, length) = _drag.Stretched(note.Line, note.Length, by, Step, Lines);
 
-                return note with { Line = line, Length = length };
+                return length == note.Length ? note : note with { Line = line, Length = length, EndDelay = 0 };
             }).ToList();
         }
         else if (_dragging && _hold == Hold.Starts)
@@ -408,14 +419,16 @@ public sealed class PianoRollGrid : ThemedControl
             {
                 var (line, length) = _drag.Trimmed(note.Line, note.Length, by, Step);
 
-                return note with { Line = line, Length = length };
+                return line == note.Line ? note : note with { Line = line, Length = length, Cell = note.Cell with { Delay = 0 } };
             }).ToList();
         }
         else if (_dragging && _hold == Hold.Notes)
         {
             int along = _drag.Moved(_note.Line, _note.Length, _note.Open, by, Step, Lines).Line - _note.Line;
 
-            _landing = _drag.Shifted(_held, along, KeyAt(_at.Y).Semitone - KeyAt(_from.Y).Semitone, Lines);
+            int keys = KeyAt(_at.Y).Semitone - KeyAt(_from.Y).Semitone;
+
+            _landing = _free ? _drag.Carried(_held, by, keys, Lines) : _drag.Shifted(_held, along, keys, Lines);
 
             Struck?.Invoke(_landing[Math.Max(0, _held.ToList().FindIndex(_note.SamePlace))].Note, _note.Volume);
         }
@@ -490,9 +503,15 @@ public sealed class PianoRollGrid : ThemedControl
     /// <inheritdoc/>
     protected override Size MeasureOverride(Size availableSize) => new(Math.Max(0, Lines) * LineWidth, Keys * RowHeight);
 
-    /// <summary>Where a note is drawn.</summary>
-    private Rect Where(RollNote note) => new(note.Line * LineWidth + 1, TopOf(note.Note) + 1,
-        Math.Max(3, note.Length * LineWidth - (note.Open ? 1 : 2)), RowHeight - 2);
+    /// <summary>The narrowest a note is drawn, which is still something to take hold of.</summary>
+    private const double Narrowest = 3;
+
+    /// <summary>That as a length in lines.</summary>
+    private static double Least(double lineWidth) => Narrowest / Math.Max(1, lineWidth);
+
+    /// <summary>Where a note is drawn, which is where it is heard, its delay counted.</summary>
+    private Rect Where(RollNote note) => new(note.Begins * LineWidth + 1, TopOf(note.Note) + 1,
+        Math.Max(Narrowest, (note.Stops - note.Begins) * LineWidth - (note.Open ? 1 : 2)), RowHeight - 2);
 
     /// <summary>The keys as rows, the bars, the notes, and what is in the hand.</summary>
     /// <param name="context">Where to draw.</param>
@@ -551,12 +570,62 @@ public sealed class PianoRollGrid : ThemedControl
 
             Paint(context, note, new SolidColorBrush(ThemePalette.Alpha(chosen ? lit : colour, Strength(note.Volume))),
                 chosen ? picked : edge);
+            PaintCommand(context, note, colour);
         }
 
         foreach (var note in _landing)
             Paint(context, note with { Open = false }, new SolidColorBrush(ThemePalette.Alpha(colour, 0xD8)), picked);
 
         if (framed is not null) context.DrawRectangle(palette.AccentTint(40), new Pen(palette.AccentBrush, 1), Frame);
+    }
+
+    /// <summary>The least room between two hits of a retrigger that are drawn apart.</summary>
+    private const double Hits = 3;
+
+    /// <summary>
+    /// What a note's command does, on the note: its name, or its letter where that is all there is
+    /// room for, and after it a line at every hit of a retrigger.
+    /// </summary>
+    private void PaintCommand(DrawingContext context, RollNote note, Color colour)
+    {
+        var command = note.Cell.Effect;
+
+        if (command.IsNone) return;
+
+        var where = Where(note);
+        var ink = ThemePalette.Shade(colour, -0.75);
+
+        string name = CommandEditorViewModel.Offered.FirstOrDefault(one => one.Letter == command.Command)?.Label ?? command.ToString();
+
+        double after = where.X;
+
+        foreach (string words in new[] { name, command.Command.ToString() })
+        {
+            var said = new FormattedText(words, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold), 8.5, new SolidColorBrush(ink));
+
+            if (said.Width + 4 > where.Width) continue;
+
+            context.DrawText(said, new Point(where.X + 3, where.Y + (where.Height - said.Height) / 2));
+            after = where.X + said.Width + 5;
+
+            break;
+        }
+
+        if (command.Command == TrackerCommand.Retrigger)
+        {
+            int every = Math.Max(1, command.Parameter & 0x0F);
+            double tick = LineWidth / LineCommands.DefaultTicks;
+            var hit = new Pen(new SolidColorBrush(ThemePalette.Alpha(ink, 0x80)), 1);
+
+            for (int line = 0; every * tick >= Hits && line < (note.Lasts ? note.Length : 1); line++)
+            for (int at = line == 0 ? every : 0; at < LineCommands.DefaultTicks; at += every)
+            {
+                double x = Math.Round((note.Begins + line) * LineWidth + at * tick) + 0.5;
+
+                if (x > after && x < where.Right) context.DrawLine(hit, new Point(x, where.Top + 1), new Point(x, where.Bottom - 1));
+            }
+        }
     }
 
     /// <summary>How solid a note is drawn, which is how loud it is.</summary>

@@ -48,6 +48,17 @@ public sealed class PatternHeader : ThemedControl
     public static readonly StyledProperty<double> ScrollOffsetProperty =
         AvaloniaProperty.Register<PatternHeader, double>(nameof(ScrollOffset));
 
+    /// <inheritdoc cref="ShowsTempo"/>
+    public static readonly StyledProperty<bool> ShowsTempoProperty =
+        AvaloniaProperty.Register<PatternHeader, bool>(nameof(ShowsTempo));
+
+    /// <summary>Whether the pattern below leaves room for the tempo beside its line numbers.</summary>
+    public bool ShowsTempo
+    {
+        get => GetValue(ShowsTempoProperty);
+        set => SetValue(ShowsTempoProperty, value);
+    }
+
     /// <inheritdoc cref="Columns"/>
     public static readonly StyledProperty<NoteColumns> ColumnsProperty =
         AvaloniaProperty.Register<PatternHeader, NoteColumns>(nameof(Columns));
@@ -69,7 +80,7 @@ public sealed class PatternHeader : ThemedControl
     {
         AffectsRender<PatternHeader>(TrackCountProperty, SelectedTrackProperty,
             CharWidthProperty, ScrollOffsetProperty, RowHeightProperty, DropTargetTrackProperty,
-            ColumnsProperty, SwitchesProperty);
+            ColumnsProperty, SwitchesProperty, ShowsTempoProperty);
         AffectsMeasure<PatternHeader>(RowHeightProperty);
     }
 
@@ -283,7 +294,7 @@ public sealed class PatternHeader : ThemedControl
     /// Without the pattern's padding, since the header has no lines above or below it: it is one
     /// row standing outside the scroll area.
     /// </remarks>
-    private PatternMetrics Metrics => new(CharWidth, RowHeight, TrackCount, 0, 0, Columns);
+    private PatternMetrics Metrics => new(CharWidth, RowHeight, TrackCount, 0, 0, Columns, ShowsTempo);
 
     /// <summary>
     /// One row tall, and no width of its own: the header is stretched to whatever the pattern

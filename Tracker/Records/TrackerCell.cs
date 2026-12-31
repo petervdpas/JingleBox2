@@ -14,7 +14,11 @@ namespace JingleBox2.Tracker.Records;
 /// </param>
 /// <param name="Volume">How loud, 0 to <see cref="MaxVolume"/>, or <see cref="NoVolume"/>.</param>
 /// <param name="Effect">One effect command, or <see cref="TrackerCommand.None"/>.</param>
-public readonly record struct TrackerCell(Note Note, int Instrument, int Volume, TrackerCommand Effect)
+/// <param name="Delay">
+/// How far into its line the cell happens, in 256ths of a line up to <see cref="MaxDelay"/>.
+/// Nought is on the line itself and is what a blank column is.
+/// </param>
+public readonly record struct TrackerCell(Note Note, int Instrument, int Volume, TrackerCommand Effect, int Delay = 0)
 {
     /// <summary>A blank instrument column. Not an error: the track's own instrument is used.</summary>
     public const int NoInstrument = -1;
@@ -37,13 +41,19 @@ public readonly record struct TrackerCell(Note Note, int Instrument, int Volume,
     /// </remarks>
     public const int MaxVolume = 128;
 
+    /// <summary>How many steps of delay there are in one line.</summary>
+    public const int DelaySteps = 256;
+
+    /// <summary>The furthest into its line a cell can happen, one step short of the next line.</summary>
+    public const int MaxDelay = DelaySteps - 1;
+
     /// <summary>Every column blank, which is what a pattern is filled with.</summary>
     public static readonly TrackerCell Empty =
         new(Note.Empty, NoInstrument, NoVolume, TrackerCommand.None);
 
     /// <summary>True when every column is blank, so the file need not store it.</summary>
     public bool IsEmpty =>
-        Note.IsEmpty && Instrument == NoInstrument && Volume == NoVolume && Effect.IsNone;
+        Note.IsEmpty && Instrument == NoInstrument && Volume == NoVolume && Effect.IsNone && Delay == 0;
 
     /// <summary>True when this cell should start a voice, as opposed to only adjusting one.</summary>
     public bool Triggers => Note.IsPlayable;
@@ -63,7 +73,10 @@ public readonly record struct TrackerCell(Note Note, int Instrument, int Volume,
     public string VolumeText =>
         Volume == NoVolume ? ".." : Volume.ToString("X2", CultureInfo.InvariantCulture);
 
-    /// <summary>The four columns with a space between each, as the grid and the file write them.</summary>
+    /// <summary>The delay column as two hex digits, or ".." when blank.</summary>
+    public string DelayText => Delay == 0 ? ".." : Delay.ToString("X2", CultureInfo.InvariantCulture);
+
+    /// <summary>The four columns with a space between each, as the file writes them; the delay is kept apart.</summary>
     public override string ToString() =>
         $"{Note} {InstrumentText} {VolumeText} {Effect}";
 }

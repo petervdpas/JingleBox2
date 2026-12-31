@@ -80,7 +80,8 @@ lines that are already in a loop are refused, and the status line says which loo
 the way. Selecting the same lines again changes how many times they go round, and
 **Unloop the selected lines** takes off the loops the selection touches. The row in the
 order list shows everything, for example `×2 ↺16–23×2 ↺48–63×4`, and
-**Clear the repeats** puts the slot back to playing once.
+**Clear the repeats** puts the slot back to playing once. SEQUENCER shows the same repeats
+as bands under its bars, and sets them there too.
 
 Playing one pattern round, the lines still loop and the pattern simply goes round as it
 always does. Coming round to the same slot again, by the song looping, repeats it again.

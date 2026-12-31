@@ -98,9 +98,8 @@ scaling at zero, and the handles come later without a change to what is stored.
 
 Also worth knowing before pricing sub-line time: Renoise quantises a point's time to 256 units
 per line, and says what that unit is. "A time of 1.5 means: line 1 with a note column delay of
-128." Sub-line automation and the delay column are one grid. `TrackerCell` here is note,
-instrument, volume and effect, with no delay column, so both are missing together and either one
-introduces the unit for the other.
+128." Sub-line automation and the delay column are one grid. `TrackerCell.Delay` is that unit
+here, 256 to a line, and the lanes still go by whole lines.
 
 ## What Renoise does that we should not copy
 
@@ -369,8 +368,7 @@ mostly entry rules and the mixer's per column cut.
   it touched. As built, a second pass across a lane leaves any point the hand did not land on
   exactly where it was, which is right for correcting a phrase and wrong for replacing one. The
   answer is probably a choice and not a rule, and neither can be offered without an editor.
-- Whether sub-line points are worth having before there is a delay column, given that they are
-  one grid and 256 units per line.
+- Whether sub-line points are worth having, on the 256 units per line the delay column goes by.
 - Whether a lane is a column when both views exist. A parameter with a typed column and dragged
   points is one list of points seen twice, which is the point of the design, but the cursor has
   to be somewhere and two carets on one datum is a real interface question nobody has answered.

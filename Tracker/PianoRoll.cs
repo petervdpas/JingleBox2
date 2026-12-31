@@ -46,7 +46,7 @@ public sealed class PianoRoll : IPianoRoll
 
             if (held is { } ending && (cell.Note.IsOff || cell.Note.IsPlayable))
             {
-                notes.Add(ending with { Length = line - ending.Line });
+                notes.Add(Lasting(pattern, track, ending with { Length = line - ending.Line, EndDelay = cell.Delay }));
                 held = null;
             }
 
@@ -58,7 +58,18 @@ public sealed class PianoRoll : IPianoRoll
             if (cell.Note.IsPlayable) held = new RollNote(line, 1, column, cell, instrument, volume, false);
         }
 
-        if (held is { } last) notes.Add(last with { Length = pattern.Lines - last.Line, Open = true });
+        if (held is { } last) notes.Add(Lasting(pattern, track, last with { Length = pattern.Lines - last.Line, Open = true }));
+    }
+
+    /// <summary>The note with whether its command is on every line it is held.</summary>
+    private static RollNote Lasting(Pattern pattern, int track, RollNote note)
+    {
+        if (!note.Cell.Effect.IsPerLine) return note;
+
+        for (int line = note.Line + 1; line < note.End; line++)
+            if (pattern[line, track, note.Column].Effect != note.Cell.Effect) return note;
+
+        return note with { Lasts = true };
     }
 
     /// <inheritdoc/>
@@ -143,7 +154,7 @@ public sealed class PianoRoll : IPianoRoll
             var kept = Lift(pattern, track, other);
 
             if (other.Line < note.Line)
-                Lay(pattern, track, other.Column, other with { Length = note.Line - other.Line }, kept);
+                Lay(pattern, track, other.Column, other with { Length = note.Line - other.Line, EndDelay = note.Cell.Delay }, kept);
         }
     }
 
@@ -161,7 +172,8 @@ public sealed class PianoRoll : IPianoRoll
     /// </summary>
     /// <remarks>
     /// A note before it that this one ended is given a note off in its place, so it stays as long
-    /// as it was. The note off that ended this one goes with it.
+    /// as it was, a delay on its end included. The note off that ended this one goes with it, and a
+    /// command it did all the time it was held is the note's own and not left on the lines.
     /// </remarks>
     private TrackerCell[] Lift(Pattern pattern, int track, RollNote note)
     {
@@ -179,10 +191,13 @@ public sealed class PianoRoll : IPianoRoll
             pattern[here.Line + 1 + at, track, here.Column] = TrackerCell.Empty;
         }
 
+        if (here.Lasts)
+            for (int at = 0; at < under.Length; at++) under[at] = under[at] with { Effect = TrackerCommand.None };
+
         if (here.End < pattern.Lines && pattern[here.End, track, here.Column].Note.IsOff)
             pattern[here.End, track, here.Column] = TrackerCell.Empty;
 
-        pattern[here.Line, track, here.Column] = ending ? Off : TrackerCell.Empty;
+        pattern[here.Line, track, here.Column] = ending ? Off with { Delay = here.Cell.Delay } : TrackerCell.Empty;
 
         return under;
     }
@@ -198,11 +213,13 @@ public sealed class PianoRoll : IPianoRoll
         {
             int at = line - note.Line - 1;
 
-            pattern[line, track, column] = at < under.Length ? under[at] : TrackerCell.Empty;
+            var cell = at < under.Length ? under[at] : TrackerCell.Empty;
+
+            pattern[line, track, column] = note.Lasts && cell.Effect.IsNone ? cell with { Effect = note.Cell.Effect } : cell;
         }
 
         if (note.End < pattern.Lines && !pattern[note.End, track, column].Note.IsPlayable)
-            pattern[note.End, track, column] = Off;
+            pattern[note.End, track, column] = Off with { Delay = note.EndDelay };
     }
 
     /// <summary>

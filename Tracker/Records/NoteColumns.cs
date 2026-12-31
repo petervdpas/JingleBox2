@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using JingleBox2.Tracker.Enums;
 
 namespace JingleBox2.Tracker.Records;
 
@@ -23,8 +24,17 @@ namespace JingleBox2.Tracker.Records;
 /// the default rather than throwing: this is drawn from and a song file is text anybody can
 /// edit.
 /// </param>
-public readonly record struct NoteColumns(IReadOnlyList<int>? Counts = null)
+/// <param name="Delays">
+/// Whether each track shows its delay column. Short or missing entries read as hidden.
+/// </param>
+public readonly record struct NoteColumns(IReadOnlyList<int>? Counts = null, IReadOnlyList<bool>? Delays = null)
 {
+    /// <summary>Whether a track shows its delay column.</summary>
+    public bool ShowsDelay(int track) => Delays is not null && track >= 0 && track < Delays.Count && Delays[track];
+
+    /// <summary>Whether a field of a cell is there to be seen on a track.</summary>
+    public bool Shows(int track, CellColumn field) => field != CellColumn.Delay || ShowsDelay(track);
+
     /// <summary>How many note columns a track has.</summary>
     public int On(int track)
     {

@@ -95,6 +95,14 @@ public sealed class TrackMix
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsAudio { get; set; }
 
+    /// <summary>Whether this track shows its delay column in the pattern.</summary>
+    /// <remarks>
+    /// Only what is seen, and what a note played in is written with: a delay in a cell is played
+    /// whether or not the column is shown.
+    /// </remarks>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ShowsDelay { get; set; }
+
     /// <summary>
     /// A strip of its own with the same settings, chain included.
     /// </summary>
@@ -114,7 +122,8 @@ public sealed class TrackMix
         Plugins = Plugins?.Clone(),
         MidiIn = MidiIn,
         MidiOut = MidiOut,
-        IsAudio = IsAudio
+        IsAudio = IsAudio,
+        ShowsDelay = ShowsDelay
     };
 
     /// <summary>

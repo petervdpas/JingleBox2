@@ -388,6 +388,8 @@
                                  RecordingNames="{Binding RecordingNames}"
                                  EditCursor="{Binding Cursor, Mode=TwoWay}"
                                  LinesPerBeat="{Binding LinesPerBeat}"
+                                 Delays="{Binding DelaysShown}"
+                                 Tempos="{Binding TempoHere}"
                                  Selection="{Binding Selection, Mode=TwoWay}">
 
                 <!-- Everything here acts on the track the cursor is on, and a right click puts
@@ -468,6 +470,10 @@
                                 Command="{Binding RemoveColumnCommand}"
                                 ToolTip.Tip="Whatever is written in it goes with it, in every pattern." />
                     </MenuItem>
+                    <MenuItem Header="Delay column" ToggleType="CheckBox"
+                              IsVisible="{Binding CanShowDelay}"
+                              IsChecked="{Binding ShowsDelay, Mode=TwoWay}"
+                              ToolTip.Tip="How far into its line each note starts, 00 to FF: 80 is half a line. With it shown, notes you play in keep the moment you played them. Hidden, a delay already written still plays." />
 
                     <Separator />
 

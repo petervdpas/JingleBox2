@@ -230,9 +230,22 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
     /// The track is the only part of the cursor that matters to them, and
     /// <see cref="FollowCursorTrack"/> does nothing when it has not changed, so a keystroke
     /// that walks down one column costs a comparison.
+    ///
+    /// A cursor put on the delay column of a track that does not show one goes to the command
+    /// beside it, here because there are many ways onto another track and one place they all end.
     /// </remarks>
     partial void OnCursorChanged(PatternCursor value)
     {
+        if (value.Column == CellColumn.Delay && !Song.ShowsDelay(value.Track))
+        {
+            Cursor = value with { Column = CellColumn.Effect };
+
+            return;
+        }
+
+        OnPropertyChanged(nameof(ShowsDelay));
+        OnPropertyChanged(nameof(CanShowDelay));
+
         _cursorTrack = value.Track;
         _shownRecording = "";
 
@@ -286,7 +299,7 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
 
             pattern.Resize(lines);
 
-            Cursor = Cursor.Clamp(pattern.Lines, Song.TrackCount, new NoteColumns(pattern.ColumnCounts()));
+            Cursor = Cursor.Clamp(pattern.Lines, Song.TrackCount, new NoteColumns(pattern.ColumnCounts(), DelaysShown));
 
             OnPropertyChanged();
             MarkDirty("a pattern's length");
@@ -476,6 +489,7 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
             case Config.Enums.Feature.SongAutomation:
                 OnPropertyChanged(nameof(MixerShowsLanes));
                 if (!Features.SongAutomation) _player.PlayAt(Bpm);
+                ReadTempo();
                 break;
         }
     }
@@ -528,6 +542,7 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
                 "history: " + rebuilt.Count + " track(s) had their inserts built again to match the step");
 
         SyncInstruments();
+        RefreshStrips();
 
         RefreshOrder();
 
@@ -537,6 +552,7 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
 
         PointEffectSlot();
         LanesMoved();
+        _player.ApplyMix();
 
         OnPropertyChanged(nameof(Song));
         OnPropertyChanged(nameof(PatternLines));
@@ -558,6 +574,8 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
     {
         _player.Mode = Song.PlayMode;
         _player.Loop = Song.Looping;
+
+        ReadTempo();
 
         OnPropertyChanged(nameof(Bpm));
         TempoShown();
@@ -1581,6 +1599,92 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
         MixerLanes?.Chosen?.Reread();
     }
 
+    /// <summary>The song's tempo lane in beats a minute.</summary>
+    private readonly ITempoPoints _tempo = new TempoPoints();
+
+    /// <summary>The song's tempo points along the whole song; none for a song at one tempo.</summary>
+    [ObservableProperty] private IReadOnlyList<TempoPoint> tempoPoints = Array.Empty<TempoPoint>();
+
+    /// <summary>Whether the tempo stays at each point until the next, rather than moving towards it.</summary>
+    [ObservableProperty] private bool tempoHolds;
+
+    /// <summary>
+    /// The points that fall in the slot being worked on, on that pattern's own lines, or nothing
+    /// where the whole song has none.
+    /// </summary>
+    [ObservableProperty] private IReadOnlyList<TempoPoint>? tempoHere;
+
+    /// <summary>
+    /// Reads the tempo lane again for the pages that draw it, and says nothing where it is the same.
+    /// </summary>
+    /// <remarks>
+    /// Asked after every edit, since moving a pattern along the song moves its tempo as much as
+    /// dragging a point does. With the song's automation switched off no lane is played, so there
+    /// is none to show.
+    /// </remarks>
+    private void ReadTempo()
+    {
+        var points = Features.SongAutomation ? _tempo.Of(Song) : Array.Empty<TempoPoint>();
+
+        if (!points.SequenceEqual(TempoPoints)) TempoPoints = points;
+
+        TempoHolds = Song.Tempo?.Play == AutomationPlay.Points;
+
+        int start = Song.LineOf(OrderIndex, 0), lines = CurrentPattern?.Lines ?? 0;
+        var here = points.Count == 0 ? null : points.Where(point => point.Line >= start && point.Line < start + lines)
+            .Select(point => point with { Line = point.Line - start }).ToArray();
+
+        if (here is null || TempoHere is null || !here.SequenceEqual(TempoHere)) TempoHere = here;
+    }
+
+    /// <summary>Puts a point in the song's tempo at the tempo it has there, to be moved from there.</summary>
+    /// <param name="line">The line, counted along the song.</param>
+    public void AddTempo(int line)
+    {
+        if (line < 0 || line >= Song.TotalLines || TempoPoints.Any(point => point.Line == line)) return;
+
+        Changing("a tempo point");
+        _tempo.Add(Song, line);
+        TempoEdited();
+    }
+
+    /// <summary>Moves a point of the song's tempo.</summary>
+    /// <param name="from">The line it is on.</param>
+    /// <param name="to">The line it goes to.</param>
+    /// <param name="bpm">Its tempo.</param>
+    /// <param name="begins">Whether this is the start of a drag, which is one step of undo.</param>
+    /// <returns>The line it is on now, or -1 where there was no point.</returns>
+    public int MoveTempo(int from, int to, double bpm, bool begins)
+    {
+        if (TempoPoints.All(point => point.Line != from)) return -1;
+
+        if (begins) Changing("moving a tempo point");
+
+        int at = _tempo.Move(Song, from, to, bpm);
+        TempoEdited();
+
+        return at;
+    }
+
+    /// <summary>Takes a point out of the song's tempo.</summary>
+    /// <param name="line">The line it is on.</param>
+    public void RemoveTempo(int line)
+    {
+        if (TempoPoints.All(point => point.Line != line)) return;
+
+        Changing("taking a tempo point out");
+        _tempo.Remove(Song, line);
+        TempoEdited();
+    }
+
+    /// <summary>The tempo lane was changed here: the mixer's picture of it follows.</summary>
+    private void TempoEdited()
+    {
+        MarkDirty("a tempo");
+        LanesMoved();
+        TempoShown();
+    }
+
     /// <summary>
     /// How many rows make a beat, which is what the pattern's stripes are drawn from.
     /// </summary>
@@ -1758,8 +1862,7 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
         new[] { 2, 3, 4, 6, 8, 12, 16 }.Select(t => new RepeatChoice(t, "\u00d7" + t)).ToArray();
 
     /// <summary>Sets how many times the slot under the cursor plays its pattern.</summary>
-    public IRelayCommand<int> RepeatSlotCommand => new RelayCommand<int>(times =>
-        Repeat("repeating a slot", repeat => repeat with { Times = Math.Clamp(times, 1, Song.MaxRepeats) }));
+    public IRelayCommand<int> RepeatSlotCommand => new RelayCommand<int>(times => RepeatSlot(OrderIndex, times));
 
     /// <summary>
     /// Makes the lines selected in the pattern go round so many times on each pass of the slot
@@ -1772,17 +1875,26 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
     /// </remarks>
     public IRelayCommand<int> LoopLinesCommand => new RelayCommand<int>(times =>
     {
-        if (!HasSelection || Song.Order.Count == 0) return;
+        if (HasSelection) LoopLines(OrderIndex, Selection.FirstLine, Selection.LastLine, times);
+    });
 
-        var picked = Selection;
-        int at = Math.Clamp(OrderIndex, 0, Song.Order.Count - 1);
+    /// <summary>Makes lines of a slot go round so many times on each pass, by the same rules.</summary>
+    /// <param name="slot">Which slot of the order.</param>
+    /// <param name="first">The first of the lines.</param>
+    /// <param name="last">The last of them.</param>
+    /// <param name="times">How many times they play, twice at the least.</param>
+    public void LoopLines(int slot, int first, int last, int times)
+    {
+        if (Song.Order.Count == 0) return;
+
+        int at = Math.Clamp(slot, 0, Song.Order.Count - 1);
         int lines = Song.PatternAt(at)?.Lines ?? 0;
-        var wanted = new LineLoop(picked.FirstLine, picked.LastLine, Math.Clamp(times, 2, Song.MaxRepeats));
+        var wanted = new LineLoop(first, last, Math.Clamp(times, 2, Song.MaxRepeats));
 
         var held = Song.RepeatAt(at);
         held.WithLoop(wanted, lines, out var blocking);
 
-        if (picked.LastLine > held.LastLine(lines))
+        if (last > held.LastLine(lines))
         {
             Status = $"Slot {at:00} stops after line {held.LastLine(lines):00}, so lines past it never play";
             return;
@@ -1790,37 +1902,49 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
 
         if (blocking != null)
         {
-            Status = $"Lines {picked.FirstLine:00} to {picked.LastLine:00} share lines with the loop "
+            Status = $"Lines {first:00} to {last:00} share lines with the loop "
                      + $"{blocking.From:00} to {blocking.To:00} already on slot {at:00}";
             return;
         }
 
-        Repeat("looping lines", repeat => repeat.WithLoop(wanted, lines, out _));
-    });
+        Repeat("looping lines", repeat => repeat.WithLoop(wanted, lines, out _), at);
+    }
 
     /// <summary>Takes off every stretch on the slot that shares a line with the lines selected.</summary>
     public IRelayCommand UnloopLinesCommand => new RelayCommand(() =>
     {
-        if (!HasSelection || Song.Order.Count == 0) return;
-
-        var picked = Selection;
-        int lines = Song.PatternAt(Math.Clamp(OrderIndex, 0, Song.Order.Count - 1))?.Lines ?? 0;
-
-        Repeat("unlooping lines", repeat => repeat.WithoutLoopsIn(picked.FirstLine, picked.LastLine, lines));
+        if (HasSelection) UnloopLines(OrderIndex, Selection.FirstLine, Selection.LastLine);
     });
+
+    /// <summary>Takes off every stretch on a slot that shares a line with the lines given.</summary>
+    /// <param name="slot">Which slot of the order.</param>
+    /// <param name="first">The first of the lines.</param>
+    /// <param name="last">The last of them.</param>
+    public void UnloopLines(int slot, int first, int last)
+    {
+        int lines = Song.PatternAt(slot)?.Lines ?? 0;
+
+        Repeat("unlooping lines", repeat => repeat.WithoutLoopsIn(first, last, lines), slot);
+    }
+
+    /// <summary>Sets how many times a slot plays its pattern.</summary>
+    /// <param name="slot">Which slot of the order.</param>
+    /// <param name="times">How many times.</param>
+    public void RepeatSlot(int slot, int times) =>
+        Repeat("repeating a slot", repeat => repeat with { Times = Math.Clamp(times, 1, Song.MaxRepeats) }, slot);
+
+    /// <summary>Puts a slot back to playing its pattern once, straight through.</summary>
+    /// <param name="slot">Which slot of the order.</param>
+    public void ClearRepeats(int slot) => Repeat("clearing a slot's repeats", _ => SlotRepeat.None, slot);
 
     /// <summary>Takes one loop of lines off the slot it is on, which is the red cross on its line.</summary>
     public IRelayCommand<StretchRow?> RemoveStretchCommand => new RelayCommand<StretchRow?>(row =>
     {
-        if (row == null) return;
-
-        int lines = Song.PatternAt(row.Slot)?.Lines ?? 0;
-
-        Repeat("unlooping lines", repeat => repeat.WithoutLoopsIn(row.Loop.From, row.Loop.To, lines), row.Slot);
+        if (row != null) UnloopLines(row.Slot, row.Loop.From, row.Loop.To);
     });
 
     /// <summary>Puts the slot under the cursor back to playing its pattern once, straight through.</summary>
-    public IRelayCommand ClearSlotRepeatCommand => new RelayCommand(() => Repeat("clearing a slot's repeats", _ => SlotRepeat.None));
+    public IRelayCommand ClearSlotRepeatCommand => new RelayCommand(() => ClearRepeats(OrderIndex));
 
     /// <summary>
     /// Changes what the slot under the cursor does about repeating, as one step of undo, and says
@@ -1842,7 +1966,7 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
         RefreshOrder();
         MarkDirty(what);
 
-        OrderIndex = at;
+        if (!IsPlaying) OrderIndex = at;
 
         string said = RepeatText(Song.RepeatAt(at));
 
@@ -1884,20 +2008,23 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
     {
         if (Song.Order.Count == 0) return;
 
-        int at = Math.Clamp(OrderIndex, 0, Song.Order.Count - 1);
-        int lines = Song.PatternAt(at)?.Lines ?? 0;
-
-        Repeat("ending a slot early", repeat => repeat.EndingAt(Cursor.Line, lines));
+        EndSlot(Math.Clamp(OrderIndex, 0, Song.Order.Count - 1), Cursor.Line);
     });
+
+    /// <summary>Makes a slot stop after a line of its pattern, by the same rules.</summary>
+    /// <param name="slot">Which slot of the order.</param>
+    /// <param name="line">The last line it plays, or negative for all of them.</param>
+    public void EndSlot(int slot, int line)
+    {
+        int lines = Song.PatternAt(slot)?.Lines ?? 0;
+
+        Repeat(line < 0 ? "playing a whole pattern" : "ending a slot early", repeat => repeat.EndingAt(line, lines), slot);
+    }
 
     /// <summary>Lets a slot play its whole pattern again, which is the red cross on its break.</summary>
     public IRelayCommand<int> PlayWholePatternCommand => new RelayCommand<int>(slot =>
     {
-        if (slot < 0 || slot >= Song.Order.Count) return;
-
-        int lines = Song.PatternAt(slot)?.Lines ?? 0;
-
-        Repeat("playing a whole pattern", repeat => repeat.EndingAt(-1, lines), slot);
+        if (slot >= 0 && slot < Song.Order.Count) EndSlot(slot, -1);
     });
 
     /// <summary>Points the picked slot at another pattern, named by its place in the song.</summary>
@@ -2744,6 +2871,7 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
     {
         CurrentPattern = Song.PatternAt(value);
         NeighboursMoved();
+        ReadTempo();
     }
 
     /// <summary>
@@ -2932,7 +3060,9 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
         if (CurrentPattern == null || _clipboard == null) return;
         if (Enumerable.Range(Cursor.Track, Math.Max(1, _clipboard.Tracks)).Any(HoldsNoNotes)) return;
 
-        var landed = _clipboard.Paste(Edits, CurrentPattern, Cursor);
+        var landed = PatternSelection.None;
+        ShowingDelays(() => landed = _clipboard.Paste(Edits, CurrentPattern, Cursor));
+
         if (landed.IsEmpty)
         {
             Status = "Nowhere to paste from here";
@@ -3740,6 +3870,8 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
         Watch.Changed(what);
 
         _keeping.Moved();
+
+        ReadTempo();
     }
 
     /// <summary>Says which way it went, since the difference is invisible until you type.</summary>
@@ -3842,6 +3974,10 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
     /// a chord either, whichever way the line was decided, or a held key would fill the track's
     /// columns with copies of one note.
     ///
+    /// On a track that shows its delay column the note keeps the moment it was played: it goes on
+    /// the line it was struck in with the rest as its delay. The notes of one chord can then fall
+    /// either side of a line, and each stays where it was struck, in a column of its own.
+    ///
     /// The three answers are <see cref="Tracker.Interfaces.INotePress"/>, out on their own so
     /// what a press means can be put a question to without a song or a keyboard.
     ///
@@ -3885,13 +4021,15 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
         long when = arrived == 0 ? System.Diagnostics.Stopwatch.GetTimestamp() : arrived;
         var pattern = CurrentPattern;
         var target = Cursor;
+        int? delay = null;
 
         if (running)
         {
-            var nearest = _player.NearestLine(when);
+            var (at, late) = Moment(Cursor.Track, when);
 
-            pattern = Song.PatternAt(nearest.OrderIndex) ?? CurrentPattern;
-            target = Cursor with { Line = nearest.Line };
+            pattern = Song.PatternAt(at.OrderIndex) ?? CurrentPattern;
+            target = Cursor with { Line = at.Line };
+            delay = late;
         }
 
         bool chord = _chordLine >= 0 && !again && (running
@@ -3905,12 +4043,27 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
 
             MakeRoom(Cursor.Track, _chordStart + _chordFilled);
 
+            if (Song.ShowsDelay(Cursor.Track) && (_chordLine != target.Line || !ReferenceEquals(chordPattern, pattern)) && running)
+            {
+                int beside = _chordStart + _chordFilled;
+
+                if (target.Line >= pattern.Lines || beside >= Song.ColumnsOn(target.Track)) return;
+
+                Edits.EnterNote(pattern, target with { NoteColumn = beside }, note, InstrumentForTrack(target.Track), volume, delay);
+
+                _chordPattern = pattern;
+                _chordLine = target.Line;
+                _chordFilled++;
+
+                return;
+            }
+
             var into = Cursor with { Line = _chordLine, NoteColumn = _chordStart };
 
             if (into.Line >= chordPattern.Lines) return;
 
             Edits.EnterChordNote(
-                chordPattern, into, _chordFilled, note, InstrumentForTrack(into.Track), volume);
+                chordPattern, into, _chordFilled, note, InstrumentForTrack(into.Track), volume, delay ?? 0);
 
             _chordFilled++;
 
@@ -3919,7 +4072,7 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
 
         if (target.Line >= pattern.Lines) return;
 
-        Edits.EnterNote(pattern, target, note, InstrumentForTrack(target.Track), volume);
+        Edits.EnterNote(pattern, target, note, InstrumentForTrack(target.Track), volume, delay);
 
         _chordPattern = pattern;
         _chordLine = target.Line;
@@ -3929,6 +4082,13 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
 
         if (!running) StepDown();
     }
+
+    /// <summary>
+    /// Where a moment is written on a track while the transport runs: the line it falls in and how
+    /// far into it where the track shows its delay column, otherwise the nearest line.
+    /// </summary>
+    private (TrackerPosition At, int Delay) Moment(int track, long when) =>
+        Song.ShowsDelay(track) ? _player.MomentAt(when) : (_player.NearestLine(when), 0);
 
     /// <summary>
     /// The note column the next note of a chord goes into, widening the track to fit it.
@@ -3979,7 +4139,7 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
 
         if (!gathered) History.Taking(pattern, what);
 
-        edit();
+        ShowingDelays(edit);
         MarkDirty(what);
     }
 
@@ -4002,7 +4162,7 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
 
         try
         {
-            edit(Song);
+            ShowingDelays(() => edit(Song));
         }
         finally
         {
@@ -4052,7 +4212,7 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
         if (Song.MoveTrack(track, last)) _player.MoveTrack(track, last);
 
         Song.SetTrackCount(last);
-        Cursor = Cursor.Clamp(CurrentPattern?.Lines ?? 0, last);
+        Cursor = Cursor.Clamp(CurrentPattern?.Lines ?? 0, last, Widths);
         SyncInstruments();
         RefreshStrips();
         PointEffectSlot();
@@ -4387,14 +4547,15 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
         long when = arrived == 0 ? System.Diagnostics.Stopwatch.GetTimestamp() : arrived;
 
         bool chord = !running && held > 0;
+        int late = 0;
 
         if (!chord)
         {
             if (running)
             {
-                var nearest = _player.NearestLine(when);
-                line = nearest.Line;
-                order = nearest.OrderIndex;
+                (var at, late) = Moment(track, when);
+                line = at.Line;
+                order = at.OrderIndex;
             }
             else
             {
@@ -4404,19 +4565,25 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
         }
 
         int column = held;
+        int? delay = null;
         long began = when;
 
         if (running)
         {
             column = 0;
+            delay = late;
 
             if (_trackLine.TryGetValue(track, out var last) &&
                 (_window.Together(last.When, when, LineTicks) || (last.Order == order && last.Line == line)))
             {
                 column = last.Filled;
                 began = last.When;
-                order = last.Order;
-                line = last.Line;
+
+                if (!Song.ShowsDelay(track))
+                {
+                    order = last.Order;
+                    line = last.Line;
+                }
             }
         }
 
@@ -4439,7 +4606,7 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
         if (running) _trackLine[track] = (order, line, column + 1, began);
 
         Edits.EnterNote(pattern, new PatternCursor(line, track, CellColumn.Note, column), note,
-            InstrumentForTrack(track), volume);
+            InstrumentForTrack(track), volume, delay);
 
         if (!chord && !running) StepDown();
     }
@@ -4451,6 +4618,9 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
     /// A note-off is written into the column it went into, on the line nearest the moment it
     /// arrived, only while the transport runs and <see cref="RecordNoteOffs"/> has asked for it: a
     /// release with the transport stopped has no line of its own to land on.
+    ///
+    /// A cell holds one thing, so a key let go of inside the line it was struck in ends on the next
+    /// one rather than over its own note, and a line that already has a note needs no ending.
     /// </remarks>
     /// <param name="track">The track, counted from nought.</param>
     /// <param name="note">The note.</param>
@@ -4463,12 +4633,16 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
 
         if (!RecordNoteOffs || !IsRecording || !_player.IsPlaying) return;
 
-        var nearest = _player.NearestLine(arrived == 0 ? System.Diagnostics.Stopwatch.GetTimestamp() : arrived);
+        var (at, delay) = Moment(track, arrived == 0 ? System.Diagnostics.Stopwatch.GetTimestamp() : arrived);
 
-        if (Song.PatternAt(nearest.OrderIndex) is not { } pattern || nearest.Line >= pattern.Lines) return;
         if (was.Column >= Song.ColumnsOn(track)) return;
 
-        Edits.EnterNoteOff(pattern, new PatternCursor(nearest.Line, track, CellColumn.Note, was.Column));
+        if (at.OrderIndex == was.Order && at.Line == was.Line) (at, delay) = (at with { Line = at.Line + 1 }, 0);
+
+        if (Song.PatternAt(at.OrderIndex) is not { } pattern || at.Line >= pattern.Lines) return;
+        if (pattern[at.Line, track, was.Column].Note.IsPlayable) return;
+
+        Edits.EnterNoteOff(pattern, new PatternCursor(at.Line, track, CellColumn.Note, was.Column), delay);
     }
 
     /// <summary>Forgets every held key, for the moment the keyboard goes somewhere else.</summary>
@@ -4630,7 +4804,14 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
     /// <param name="bpm">Beats a minute.</param>
     private void TempoAt(int line, int bpm)
     {
-        if (CurrentPattern is not { } pattern) return;
+        if (CurrentPattern is not null) StepTempo(Song.LineOf(OrderIndex, line), bpm);
+    }
+
+    /// <summary>Writes a step into the song's tempo, as a typed tempo command does.</summary>
+    /// <param name="line">The line, counted along the song.</param>
+    /// <param name="bpm">The tempo from there on.</param>
+    public void StepTempo(int line, int bpm)
+    {
 
         if (bpm < TrackerTiming.MinBpm)
         {
@@ -4640,13 +4821,13 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
 
         Changing("a tempo");
 
-        _tempoSteps.Step(Song, Song.LineOf(OrderIndex, line), bpm);
+        _tempoSteps.Step(Song, line, bpm);
 
         Lanes?.Restock();
         MixerLanes?.Restock();
         MarkDirty("a tempo");
 
-        Status = $"{bpm} beats a minute from line {line:00}, on the song's tempo lane";
+        Status = $"{bpm} beats a minute from line {line:00} of the song";
     }
 
     /// <summary>The field the last digit went into, or nothing once its value was finished.</summary>
@@ -4737,7 +4918,74 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
     /// moved against and the cursor belongs to the song rather than to whichever pattern is
     /// open. They cannot differ: every pattern is given the song's counts.
     /// </remarks>
-    public NoteColumns Widths => new(Song.NoteColumns);
+    public NoteColumns Widths => new(Song.NoteColumns, DelaysShown);
+
+    /// <summary>Whether each track shows its delay column, for the grid. A new list each time, so a change is seen.</summary>
+    public IReadOnlyList<bool> DelaysShown => Enumerable.Range(0, Song.TrackCount).Select(Song.ShowsDelay).ToArray();
+
+    /// <summary>Whether the cursor's track holds notes, and so can show a delay column.</summary>
+    public bool CanShowDelay => !Song.IsAudio(Cursor.Track);
+
+    /// <summary>Whether the cursor's track shows its delay column.</summary>
+    /// <remarks>
+    /// The song's and undone like the note columns. Hiding it leaves the delays that are written
+    /// where they are, and they are still played.
+    /// </remarks>
+    public bool ShowsDelay
+    {
+        get => Song.ShowsDelay(Cursor.Track);
+        set
+        {
+            int track = Cursor.Track;
+
+            if (track < 0 || track >= Song.Mix.Count || Song.IsAudio(track) || value == Song.ShowsDelay(track)) return;
+
+            Changing("the delay column");
+
+            Song.Mix[track].ShowsDelay = value;
+
+            MarkDirty("the delay column");
+            DelaysMoved();
+        }
+    }
+
+    /// <summary>A track shows its delay column or stopped showing it, which the cursor may have been on.</summary>
+    private void DelaysMoved()
+    {
+        if (Cursor.Column == CellColumn.Delay && !ShowsDelay) Cursor = Cursor with { Column = CellColumn.Effect };
+
+        OnPropertyChanged(nameof(ShowsDelay));
+        OnPropertyChanged(nameof(CanShowDelay));
+        OnPropertyChanged(nameof(DelaysShown));
+        OnPropertyChanged(nameof(Widths));
+    }
+
+    /// <summary>
+    /// Makes an edit that can carry delays from one track to another, and shows the column on a
+    /// track that had none and now does.
+    /// </summary>
+    /// <remarks>
+    /// Or a pasted note would start late with nothing on the screen saying why. A track whose
+    /// column was hidden over delays it already had stays as it was left.
+    /// </remarks>
+    private void ShowingDelays(Action edit)
+    {
+        var had = Song.DelayedTracks();
+
+        edit();
+
+        bool shown = false;
+
+        foreach (int track in Song.DelayedTracks())
+        {
+            if (had.Contains(track) || Song.ShowsDelay(track) || track >= Song.Mix.Count) continue;
+
+            Song.Mix[track].ShowsDelay = true;
+            shown = true;
+        }
+
+        if (shown) DelaysMoved();
+    }
 
     /// <summary>How many note columns the track the cursor is in shows.</summary>
     public int ColumnsHere => Song.ColumnsOn(Cursor.Track);
@@ -5192,7 +5440,7 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
         Changing("how many tracks");
 
         Song.SetTrackCount(clamped);
-        Cursor = Cursor.Clamp(CurrentPattern?.Lines ?? 0, clamped);
+        Cursor = Cursor.Clamp(CurrentPattern?.Lines ?? 0, clamped, Widths);
         SyncInstruments();
         RefreshStrips();
         MarkDirty("how many tracks");
@@ -5256,7 +5504,7 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
             var instrument = Song.InstrumentAt(Song.GetTrackInstrument(track));
             Strips.Add(new TrackStripViewModel(
                 track, Song.Mix[track], Song.IsAudio(track) ? "Audio" : instrument?.Name ?? "", Song.TrackCount,
-                OnMixChanged, OnMixPlayed)
+                OnMixChanged, OnMixPlayed, OnMixChanging)
             {
                 IsSelected = track == MixerStrip
             });
@@ -5264,6 +5512,7 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
 
         ShowMaster();
         OnPropertyChanged(nameof(MixerLanesTitle));
+        DelaysMoved();
     }
 
     /// <summary>
@@ -5296,15 +5545,16 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
     /// </remarks>
     public Action? MixShown { get; set; }
 
-    /// <summary>A fader or a mute moved: hear it now, and remember the song has changed.</summary>
+    /// <summary>A fader or a mute is about to move: keep the song as it is, to go back to.</summary>
     /// <remarks>
     /// The step it takes is gathered by what it says it is about, or a fader dragged across its
     /// range would be a hundred of them and one undo would move it by a hair.
     /// </remarks>
+    private void OnMixChanging() => Changing("the mix");
+
+    /// <summary>A fader or a mute moved: hear it now, and remember the song has changed.</summary>
     private void OnMixChanged()
     {
-        Changing("the mix");
-
         MarkDirty("the mix");
 
         OnMixPlayed();
@@ -5344,7 +5594,7 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
     private void ShowMaster()
     {
         MasterStrip = new TrackStripViewModel(
-            TrackerPlayer.MasterStrip, Song.Master, "", Song.TrackCount, OnMixChanged, OnMixPlayed)
+            TrackerPlayer.MasterStrip, Song.Master, "", Song.TrackCount, OnMixChanged, OnMixPlayed, OnMixChanging)
         {
             IsSelected = MixerStrip == TrackerPlayer.MasterStrip
         };
@@ -6007,7 +6257,7 @@ public sealed partial class TrackerViewModel : ObservableObject, IInstrumentAudi
         if (Song.Order.Count > 0) OrderIndex = Math.Clamp(OrderIndex, 0, Song.Order.Count - 1);
 
         CurrentPattern = Song.PatternAt(OrderIndex) ?? Song.PatternAt(0);
-        Cursor = Cursor.Clamp(CurrentPattern?.Lines ?? 0, Song.TrackCount);
+        Cursor = Cursor.Clamp(CurrentPattern?.Lines ?? 0, Song.TrackCount, Widths);
         LanesMoved();
 
         PointEffectSlot();

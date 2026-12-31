@@ -93,7 +93,7 @@ public sealed class VelocityLane : ThemedControl
         (int)Math.Round(TrackerCell.MaxVolume * Math.Clamp(1 - (y - Head) / Math.Max(1, Bounds.Height - 2 * Head), 0, 1));
 
     /// <summary>Where along a note stands.</summary>
-    private double Along(RollNote note) => note.Line * LineWidth - ScrollOffset + 4;
+    private double Along(RollNote note) => note.Begins * LineWidth - ScrollOffset + 4;
 
     /// <inheritdoc/>
     protected override void OnPointerPressed(PointerPressedEventArgs e)

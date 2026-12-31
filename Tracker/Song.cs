@@ -280,6 +280,48 @@ public sealed class Song
     }
 
     /// <summary>
+    /// Writes tempos standing in cells into the song's tempo lane, at every place their pattern
+    /// plays, and empties those commands.
+    /// </summary>
+    /// <remarks>
+    /// Tempo is played from the lane and nowhere else, so a tempo in a cell of an older song would
+    /// be passed over in silence. A song that has a tempo lane is left as it is, since the lane is
+    /// what it has been playing. A number under the slowest a song allows is not a tempo and stays.
+    /// </remarks>
+    private void TempoCellsIntoSong()
+    {
+        if (Tempo is not null) return;
+
+        static bool Is(TrackerCell cell) =>
+            cell.Effect.Command == TrackerCommand.Tempo && cell.Effect.Parameter >= TrackerTiming.MinBpm;
+
+        var steps = new TempoSteps();
+        var taken = new HashSet<Pattern>();
+
+        for (int slot = 0; slot < Order.Count; slot++)
+        {
+            if (PatternAt(slot) is not { } pattern) continue;
+
+            for (int line = 0; line < pattern.Lines; line++)
+            for (int track = 0; track < pattern.TrackCount; track++)
+            for (int column = 0; column < pattern.ColumnsOn(track); column++)
+            {
+                if (!Is(pattern[line, track, column])) continue;
+
+                steps.Step(this, LineOf(slot, line), pattern[line, track, column].Effect.Parameter);
+                taken.Add(pattern);
+            }
+        }
+
+        foreach (var pattern in taken)
+        for (int line = 0; line < pattern.Lines; line++)
+        for (int track = 0; track < pattern.TrackCount; track++)
+        for (int column = 0; column < pattern.ColumnsOn(track); column++)
+            if (Is(pattern[line, track, column]))
+                pattern[line, track, column] = pattern[line, track, column] with { Effect = TrackerCommand.None };
+    }
+
+    /// <summary>
     /// What a slot says about repeating, held inside its pattern; playing once for a slot that is
     /// not there or a song whose repeats have not been lined up with its order yet.
     /// </summary>
@@ -557,6 +599,28 @@ public sealed class Song
     /// <summary>Whether a track is an audio track, which holds recordings and no notes.</summary>
     /// <param name="track">The track, or one there is not, which is none.</param>
     public bool IsAudio(int track) => track >= 0 && track < TrackCount && track < Mix.Count && Mix[track].IsAudio;
+
+    /// <summary>Whether a track shows its delay column.</summary>
+    /// <param name="track">The track, or one there is not, which shows none.</param>
+    public bool ShowsDelay(int track) => track >= 0 && track < TrackCount && track < Mix.Count && Mix[track].ShowsDelay;
+
+    /// <summary>Every track with a delay written on it anywhere in the song.</summary>
+    public IReadOnlySet<int> DelayedTracks()
+    {
+        var found = new HashSet<int>();
+
+        foreach (var pattern in Patterns)
+        for (int track = 0; track < pattern.TrackCount; track++)
+        {
+            if (found.Contains(track)) continue;
+
+            for (int column = 0; column < pattern.ColumnsOn(track); column++)
+            for (int line = 0; line < pattern.Lines; line++)
+                if (pattern[line, track, column].Delay != 0) found.Add(track);
+        }
+
+        return found;
+    }
 
     /// <summary>Adds an audio track at the end, where there is room for one.</summary>
     /// <returns>Its number, or -1 where the song is as wide as it can be.</returns>
@@ -1159,6 +1223,7 @@ public sealed class Song
         }
 
         MixerIntoSong();
+        TempoCellsIntoSong();
 
         Lanes.RemoveAll(lane => !lane.IsMaster && lane.Track >= TrackCount);
 

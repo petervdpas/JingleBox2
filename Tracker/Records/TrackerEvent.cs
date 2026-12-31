@@ -19,6 +19,7 @@ namespace JingleBox2.Tracker.Records;
 /// For <see cref="TrackerEventKind.Shift"/>, how many semitones above <paramref name="Note"/> the
 /// column sounds, which is a fraction while a glide is on its way; nought for every other kind.
 /// </param>
+/// <param name="Delay">How far into the line its cell happens, in 256ths of a line.</param>
 /// <remarks>
 /// The column is beside the track because the two together are what names a voice. A stop that
 /// named only its track would take a whole chord down to end one note of it, which is the same
@@ -32,7 +33,8 @@ public readonly record struct TrackerEvent(
     int Instrument,
     float? Gain,
     TrackerCommand Effect,
-    float Shift = 0)
+    float Shift = 0,
+    int Delay = 0)
 {
     /// <summary>The event that silences one column, with every other column saying nothing.</summary>
     public static TrackerEvent Stop(int track, int column = 0) =>

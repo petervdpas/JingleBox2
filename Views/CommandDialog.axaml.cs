@@ -33,12 +33,13 @@ public partial class CommandDialog : Window
     /// </summary>
     /// <param name="current">The command the cell already holds.</param>
     /// <param name="where">What it will be written into, for the title.</param>
-    public static Task<TrackerCommand?> AskAsync(TrackerCommand current, string where)
+    /// <param name="held">Whether it goes on notes, which do it for as long as they are held.</param>
+    public static Task<TrackerCommand?> AskAsync(TrackerCommand current, string where, bool held = false)
     {
         var dialog = new CommandDialog
         {
             Title = "Command on " + where,
-            DataContext = new CommandEditorViewModel(current)
+            DataContext = new CommandEditorViewModel(current, held: held)
         };
 
         return Modal.ShowAsync<TrackerCommand?>(dialog, null);

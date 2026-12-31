@@ -1079,6 +1079,14 @@ public sealed class SongStore : ISongStore
         /// </remarks>
         public List<string> Cells { get; set; } = new();
 
+        /// <summary>
+        /// One entry per cell with a delay, as "line:track:column:delay" with the delay in hex, or
+        /// nothing for a pattern without any. Apart from the cells, so a copy of the application
+        /// that knows no delay still reads every note and plays it on its line.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public List<string>? Delays { get; set; }
+
         /// <summary>One entry per automated parameter. Empty for almost every pattern.</summary>
         public List<LaneDocument> Lanes { get; set; } = new();
 
@@ -1110,6 +1118,11 @@ public sealed class SongStore : ISongStore
                     {
                         var cell = pattern[line, track, column];
                         if (cell.IsEmpty) continue;
+
+                        if (cell.Delay != 0)
+                            (document.Delays ??= new List<string>()).Add($"{line}:{track}:{column}:{cell.DelayText}");
+
+                        if ((cell with { Delay = 0 }).IsEmpty) continue;
 
                         document.Cells.Add(column == 0
                             ? $"{line}:{track}:{CellText.Write(cell)}"
@@ -1193,6 +1206,21 @@ public sealed class SongStore : ISongStore
                 if (!CellText.TryRead(written, out var cell)) continue;
 
                 pattern[line, track, column] = cell;
+            }
+
+            foreach (var entry in Delays ?? new List<string>())
+            {
+                var parts = entry?.Split(':') ?? Array.Empty<string>();
+
+                if (parts.Length == 4
+                    && int.TryParse(parts[0], out int line)
+                    && int.TryParse(parts[1], out int track)
+                    && int.TryParse(parts[2], out int column)
+                    && int.TryParse(parts[3], System.Globalization.NumberStyles.HexNumber,
+                                    System.Globalization.CultureInfo.InvariantCulture, out int delay)
+                    && delay is > 0 and <= TrackerCell.MaxDelay
+                    && pattern.Contains(line, track, column))
+                    pattern[line, track, column] = pattern[line, track, column] with { Delay = delay };
             }
 
             return pattern;

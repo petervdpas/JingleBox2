@@ -425,6 +425,19 @@ public sealed class BlockEdit : IBlockEdit
         while (song.TotalLines < line) song.InsertSlot(song.Order.Count, song.AddPattern(length));
     }
 
+    /// <inheritdoc/>
+    public void Transpose(Song song, SongBlock block, int semitones)
+    {
+        if (song.IsAudio(block.Track)) return;
+
+        var edits = new PatternEdit();
+
+        foreach (var piece in Pieces(song, block))
+            if (Alone(song, piece.Slot) is { } pattern)
+                edits.TransposeRegion(pattern, new PatternSelection(piece.Line, block.Track,
+                    piece.Line + piece.Length - 1, block.Track), semitones);
+    }
+
     /// <summary>The slots a block lies in, and which of its lines each one has.</summary>
     private static List<Piece> Pieces(Song song, SongBlock block)
     {

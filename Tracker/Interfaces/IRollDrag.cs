@@ -74,4 +74,24 @@ public interface IRollDrag
     /// <param name="lines">How long the pattern is.</param>
     /// <returns>The notes where they end up, in the order they were given.</returns>
     IReadOnlyList<RollNote> Shifted(IReadOnlyList<RollNote> notes, int by, int keys, int lines);
+
+    /// <summary>Several notes carried together off the grid, to the 256th of a line.</summary>
+    /// <param name="notes">The notes.</param>
+    /// <param name="by">How many lines along with their fraction, negative for earlier.</param>
+    /// <param name="keys">How many keys up, negative for down.</param>
+    /// <param name="lines">How long the pattern is.</param>
+    /// <returns>The notes where they end up, in the order they were given.</returns>
+    IReadOnlyList<RollNote> Carried(IReadOnlyList<RollNote> notes, double by, int keys, int lines);
+
+    /// <summary>A note held longer or shorter off the grid, never ending on the line it starts on.</summary>
+    /// <param name="note">The note.</param>
+    /// <param name="by">How far its end goes, in lines.</param>
+    /// <param name="lines">How long the pattern is.</param>
+    RollNote Ended(RollNote note, double by, int lines);
+
+    /// <summary>A note that starts earlier or later off the grid, its end staying where it is.</summary>
+    /// <param name="note">The note.</param>
+    /// <param name="by">How far its start goes, in lines.</param>
+    /// <param name="lines">How long the pattern is.</param>
+    RollNote Started(RollNote note, double by, int lines);
 }

@@ -27,7 +27,10 @@ namespace JingleBox2.ViewModels;
 public sealed partial class CommandEditorViewModel : ObservableObject
 {
     /// <summary>The commands offered, in the order their buttons stand.</summary>
-    public IReadOnlyList<CommandChoice> Choices { get; } = new[]
+    public IReadOnlyList<CommandChoice> Choices => Offered;
+
+    /// <summary>Every command there is, with the word it goes by.</summary>
+    public static IReadOnlyList<CommandChoice> Offered { get; } = new[]
     {
         new CommandChoice(CommandKind.Delay, "Delay", TrackerCommand.Delay, "Starts the note later in its line."),
         new CommandChoice(CommandKind.Cut, "Cut", TrackerCommand.Cut, "Silences the note partway through its line, with no release."),
@@ -104,8 +107,10 @@ public sealed partial class CommandEditorViewModel : ObservableObject
     /// <summary>Opens on the command a cell already holds, or on a delay where it holds none or one this does not offer.</summary>
     /// <param name="current">What the cell holds.</param>
     /// <param name="ticks">How many ticks a line has.</param>
-    public CommandEditorViewModel(TrackerCommand current, int ticks = LineCommands.DefaultTicks)
+    /// <param name="held">Whether it goes on notes, which do it for as long as they are held.</param>
+    public CommandEditorViewModel(TrackerCommand current, int ticks = LineCommands.DefaultTicks, bool held = false)
     {
+        _held = held;
         TicksPerLine = Math.Max(1, ticks);
         chosen = Choices[0];
         tick = TicksPerLine / 2;
@@ -366,6 +371,9 @@ public sealed partial class CommandEditorViewModel : ObservableObject
         return count + " twelfths of a line";
     }
 
+    /// <summary>Whether it goes on notes rather than on lines.</summary>
+    private readonly bool _held;
+
     /// <summary>What a retrigger will do, in words.</summary>
     private string RetriggerWords()
     {
@@ -376,7 +384,7 @@ public sealed partial class CommandEditorViewModel : ObservableObject
             ? "all at the same volume"
             : $"each {Math.Round(100 - falls / 16.0 * 100)}% as loud as the one before";
 
-        return $"The note plays {hits} times in its line, every {Ticks((int)Math.Round(Every))}, {loud}.";
+        return $"The note plays {hits} times in {(_held ? "every line it is held" : "its line")}, every {Ticks((int)Math.Round(Every))}, {loud}.";
     }
 
     /// <summary>What an arpeggio will do, in words.</summary>
@@ -389,7 +397,7 @@ public sealed partial class CommandEditorViewModel : ObservableObject
 
         string named = ChordName.Length > 0 ? " (" + ChordName.ToLowerInvariant() + ")" : "";
 
-        return $"The note steps through itself, {up} semitones up and {up2} up{named}, one step a tick. It lasts one line: select the lines first to write it on all of them.";
+        return $"The note steps through itself, {up} semitones up and {up2} up{named}, one step a tick. {(_held ? "It lasts as long as the note." : "It lasts one line: select the lines first to write it on all of them.")}";
     }
 
     /// <summary>How many ticks the glide takes, a whole line where it says nought.</summary>

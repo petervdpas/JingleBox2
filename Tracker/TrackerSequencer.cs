@@ -81,6 +81,8 @@ public sealed class TrackerSequencer : ITrackerSequencer
     /// rather than a Trigger, which changes the voice already sounding instead of starting
     /// another. That is how a fade written down the volume column works, and it is why an
     /// event carries the track's remembered instrument even when nothing is being started.
+    ///
+    /// A cell holding a delay and nothing else asks for nothing, so it makes no event.
     /// </remarks>
     public IReadOnlyList<TrackerEvent> EventsFor(Song song, TrackerPosition position)
     {
@@ -98,11 +100,11 @@ public sealed class TrackerSequencer : ITrackerSequencer
             for (int column = 0; column < columns; column++)
             {
                 var cell = pattern[position.Line, track, column];
-                if (cell.IsEmpty) continue;
+                if ((cell with { Delay = 0 }).IsEmpty) continue;
 
                 if (cell.Note.IsOff)
                 {
-                    events.Add(TrackerEvent.Stop(track, column));
+                    events.Add(TrackerEvent.Stop(track, column) with { Delay = cell.Delay });
                     continue;
                 }
 
@@ -118,7 +120,7 @@ public sealed class TrackerSequencer : ITrackerSequencer
                     track, column,
                     cell.Note.IsPlayable ? TrackerEventKind.Trigger : TrackerEventKind.Adjust,
                     cell.Note.IsPlayable ? cell.Note : Note.Empty,
-                    _lastInstrument[at], _trackGain[at], cell.Effect));
+                    _lastInstrument[at], _trackGain[at], cell.Effect, Delay: cell.Delay));
             }
         }
 

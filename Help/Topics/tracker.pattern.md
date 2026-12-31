@@ -24,6 +24,25 @@ The volume column runs 00 to 80, which is 128 steps, so a velocity from a keyboa
 written in unchanged and can be read back against what the keyboard said it sent.
 Full is 80 and a key at its hardest is 7F.
 
+## The delay column
+
+A note normally starts on its line. The delay says how much later it starts: `00` to
+`FF`, where `80` is half a line and `FF` just before the next one. Use it for swing, a
+snare that hangs back, or a chord that is strummed by giving each of its notes a
+little more.
+
+Right click a track and tick **Delay column** to show it on that track. The digits are
+typed like a volume, and Delete clears them. A delay on an OFF lets go late.
+
+With the column shown, notes you record keep the moment you played them. Without it
+they go to the nearest line. Quantize takes the delays off again: to one line puts each
+note on the line it was nearest.
+
+To play a note early, put it on the line before with a high delay. Hiding the column
+does not take the delays away, they still play. With a command in the same cell, the
+command counts from where the note starts, and whatever no longer fits in the line is
+left out.
+
 ## Commands
 
 The last field of a cell is a command: a letter and two hex digits, such as `Q06`. It
@@ -46,8 +65,8 @@ Command editor in SETTINGS, Tracker takes it off the menu.
 
 - `Vxx` sets the note's volume, `00` to `80`, and wins over the volume field.
 - `Pxx` pans the note: `00` hard left, `40` centre, `80` hard right.
-- `Qxx` starts the note `xx` ticks into its line, for swing, flams and pushed beats.
-  A delayed OFF lets go late.
+- `Qxx` starts the note `xx` ticks into its line, on top of the delay column where it
+  has one. A delayed OFF lets go late.
 - `Cxx` cuts the note dead `xx` ticks into its line, with no release, for stabs and
   gated hats.
 - `Rxy` plays the note again every `y` ticks. `x` makes each repeat quieter: `0`
@@ -62,8 +81,9 @@ Command editor in SETTINGS, Tracker takes it off the menu.
   One long break can be played as many hits. Synths and plugins ignore it.
 - `Txx` sets the song's tempo from this line, `xx` beats a minute in hex: `T5A` is 90,
   `T78` is 120, `TB4` is 180, 20 to 255. It is not kept in the cell: typing it writes a
-  step into the song's tempo lane on the mixer, which is the one place tempo lives, and
-  the cell is left empty.
+  step into the song's tempo and the cell is left empty. The tempo is then written beside
+  the line number, wherever it has a point. Change it on SEQUENCER, under the bars, or on
+  MIXER.
 
 On our own machines an arpeggio and a glide move the pitch of the note that is already
 sounding. A plugin and a track's MIDI out are sent each step as a note of its own

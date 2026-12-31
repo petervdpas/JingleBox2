@@ -23,7 +23,7 @@ public interface ITickCommand
     /// <summary>Writes what the event comes to across one line, and keeps the voice true.</summary>
     /// <param name="cell">The event whose cell carries this command.</param>
     /// <param name="voice">What the column is sounding before this event is played.</param>
-    /// <param name="ticks">How many ticks the line has.</param>
+    /// <param name="ticks">How many ticks the line has left from where this cell happens, all of them where it has no delay.</param>
     /// <param name="into">Where the events go, each with its tick.</param>
     void Spread(TrackerEvent cell, VoiceState voice, int ticks, ICollection<TickEvent> into);
 }

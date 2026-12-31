@@ -258,4 +258,16 @@ public class CommandEditorTests
         Assert.Contains("tempo lane", editor.Explanation);
         Assert.False(editor.ShowsRuler);
     }
+
+    /// <summary>On notes a roll and an arpeggio say they last as long as the note, on a cell that they last its line.</summary>
+    [Theory]
+    [InlineData('R', 0x04, "in every line it is held", "in its line")]
+    [InlineData('A', 0x47, "as long as the note", "It lasts one line")]
+    public void What_it_says_depends_on_where_it_goes(char letter, int parameter, string onNotes, string onCells)
+    {
+        var command = new TrackerCommand(letter, parameter);
+
+        Assert.Contains(onNotes, new CommandEditorViewModel(command, held: true).Explanation);
+        Assert.Contains(onCells, new CommandEditorViewModel(command).Explanation);
+    }
 }

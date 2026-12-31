@@ -81,6 +81,18 @@ public sealed class TrackStripViewModel : ObservableObject, Interfaces.IStripSwi
         }
     }
 
+    /// <summary>
+    /// Told before a hand moves anything on the strip, while the song still holds what it was, so
+    /// the change can be taken back.
+    /// </summary>
+    private readonly Action? _changing;
+
+    /// <summary>Says a hand is about to move the strip. The song moving it is not a change to take back.</summary>
+    private void Moving()
+    {
+        if (!_playing) _changing?.Invoke();
+    }
+
     /// <summary>Says the strip moved, to whichever of the two is right for this write.</summary>
     private void Moved()
     {
@@ -104,9 +116,11 @@ public sealed class TrackStripViewModel : ObservableObject, Interfaces.IStripSwi
     /// Told after the song moves something itself. Left out, a lane is treated as a hand, which
     /// is what every caller with no automation behind it wants.
     /// </param>
+    /// <param name="changing">Told before a hand moves anything, while the song holds what it was.</param>
     public TrackStripViewModel(int track, TrackMix strip, string instrumentName, int trackCount,
-                               Action changed, Action? played = null)
+                               Action changed, Action? played = null, Action? changing = null)
     {
+        _changing = changing;
         Track = track;
         _strip = strip;
         instrument = instrumentName;
@@ -313,6 +327,7 @@ public sealed class TrackStripViewModel : ObservableObject, Interfaces.IStripSwi
         {
             if (_strip.Mute == value) return;
 
+            Moving();
             _strip.Mute = value;
             OnPropertyChanged();
             Moved();
@@ -359,6 +374,7 @@ public sealed class TrackStripViewModel : ObservableObject, Interfaces.IStripSwi
         {
             if (_strip.Solo == value) return;
 
+            Moving();
             _strip.Solo = value;
             OnPropertyChanged();
             Moved();
@@ -415,6 +431,7 @@ public sealed class TrackStripViewModel : ObservableObject, Interfaces.IStripSwi
             int track = value?.Track ?? TrackMix.NoKey;
             if (_strip.DuckFrom == track) return;
 
+            Moving();
             _strip.DuckFrom = track;
 
             OnPropertyChanged();
@@ -446,6 +463,7 @@ public sealed class TrackStripViewModel : ObservableObject, Interfaces.IStripSwi
         double clamped = double.IsNaN(value) ? min : Math.Clamp(value, min, max);
         if (Math.Abs(current - clamped) < 0.0001) return;
 
+        Moving();
         assign(clamped);
 
         foreach (var name in changed)

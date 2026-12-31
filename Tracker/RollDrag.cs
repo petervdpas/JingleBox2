@@ -80,6 +80,45 @@ public sealed class RollDrag : IRollDrag
         }).ToList();
     }
 
+    /// <inheritdoc/>
+    public IReadOnlyList<RollNote> Carried(IReadOnlyList<RollNote> notes, double by, int keys, int lines)
+    {
+        if (notes.Count == 0) return notes;
+
+        double back = -notes.Min(note => note.Begins);
+        double on = Math.Max(back, notes.Min(note => note.Open ? lines - 1 - note.Begins : lines - note.Stops));
+        double along = Math.Clamp(by, back, on);
+
+        return Shifted(notes, 0, keys, lines)
+            .Select(note => Timed(note, note.Begins + along, note.Stops + along, note.Open, lines)).ToList();
+    }
+
+    /// <inheritdoc/>
+    public RollNote Ended(RollNote note, double by, int lines) =>
+        Timed(note, note.Begins, note.Stops + by, false, lines);
+
+    /// <inheritdoc/>
+    public RollNote Started(RollNote note, double by, int lines) =>
+        Timed(note, Math.Min(note.Begins + by, note.End - 1), note.Stops, note.Open, lines);
+
+    /// <summary>A note from one moment to another, written as lines and the delays on them.</summary>
+    private static RollNote Timed(RollNote note, double begins, double stops, bool open, int lines)
+    {
+        const int Steps = TrackerCell.DelaySteps;
+        int last = Math.Max(1, lines) * Steps;
+        int from = Math.Clamp((int)Math.Round(begins * Steps), 0, last - 1);
+        int to = open ? last : Math.Clamp((int)Math.Round(stops * Steps), 0, last);
+        int line = from / Steps;
+
+        if (to / Steps <= line) to = (line + 1) * Steps;
+
+        return note with
+        {
+            Line = line, Length = to / Steps - line, EndDelay = to % Steps,
+            Cell = note.Cell with { Delay = from % Steps }
+        };
+    }
+
     /// <summary>The step a position is in, held inside the pattern.</summary>
     private static int Start(double at, int step, int lines) =>
         Math.Clamp((int)Math.Floor(at / step) * step, 0, Math.Max(0, lines - 1));

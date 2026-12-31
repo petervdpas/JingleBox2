@@ -31,13 +31,15 @@ public sealed class PatternEdit : IPatternEdit
         EnterNote(pattern, cursor, note, instrument, TrackerCell.NoVolume);
 
     /// <inheritdoc/>
-    public void EnterNote(Pattern pattern, PatternCursor cursor, Note note, int instrument, int volume)
+    public void EnterNote(Pattern pattern, PatternCursor cursor, Note note, int instrument, int volume, int? delay = null)
     {
         Taking(pattern, "a note");
 
         if (!pattern.Contains(cursor.Line, cursor.Track, cursor.NoteColumn)) return;
 
         var cell = pattern[cursor.Line, cursor.Track, cursor.NoteColumn];
+
+        if (delay is { } late) cell = cell with { Delay = Math.Clamp(late, 0, TrackerCell.MaxDelay) };
 
         pattern[cursor.Line, cursor.Track, cursor.NoteColumn] = volume == TrackerCell.NoVolume
             ? cell with { Note = note, Instrument = instrument }
@@ -46,7 +48,7 @@ public sealed class PatternEdit : IPatternEdit
 
     /// <inheritdoc/>
     public int EnterChordNote(Pattern pattern, PatternCursor from, int filled, Note note,
-                              int instrument, int volume)
+                              int instrument, int volume, int delay = 0)
     {
         Taking(pattern, "a chord");
 
@@ -69,13 +71,14 @@ public sealed class PatternEdit : IPatternEdit
             pattern[from.Line, from.Track, column] = pattern[from.Line, from.Track, column - 1];
 
         pattern[from.Line, from.Track, at] =
-            new TrackerCell(note, instrument, TrackerCell.ClampVolume(volume), TrackerCommand.None);
+            new TrackerCell(note, instrument, TrackerCell.ClampVolume(volume), TrackerCommand.None,
+                Math.Clamp(delay, 0, TrackerCell.MaxDelay));
 
         return at;
     }
 
     /// <inheritdoc/>
-    public void EnterNoteOff(Pattern pattern, PatternCursor cursor)
+    public void EnterNoteOff(Pattern pattern, PatternCursor cursor, int? delay = null)
     {
         Taking(pattern, "a note off");
 
@@ -86,7 +89,8 @@ public sealed class PatternEdit : IPatternEdit
         pattern[cursor.Line, cursor.Track, cursor.NoteColumn] = cell with
         {
             Note = Note.Off,
-            Instrument = TrackerCell.NoInstrument
+            Instrument = TrackerCell.NoInstrument,
+            Delay = Math.Clamp(delay ?? cell.Delay, 0, TrackerCell.MaxDelay)
         };
     }
 
@@ -111,6 +115,10 @@ public sealed class PatternEdit : IPatternEdit
                 int volume = cell.Volume == TrackerCell.NoVolume ? 0 : cell.Volume;
                 pattern[cursor.Line, cursor.Track, cursor.NoteColumn] =
                     cell with { Volume = TrackerCell.ClampVolume(ShiftIn(volume, value)) };
+                return true;
+
+            case CellColumn.Delay:
+                pattern[cursor.Line, cursor.Track, cursor.NoteColumn] = cell with { Delay = ShiftIn(cell.Delay, value) };
                 return true;
 
             case CellColumn.Amount:
@@ -180,6 +188,7 @@ public sealed class PatternEdit : IPatternEdit
             CellColumn.Note => TrackerCell.Empty,
             CellColumn.Instrument => cell with { Instrument = TrackerCell.NoInstrument },
             CellColumn.Volume => cell with { Volume = TrackerCell.NoVolume },
+            CellColumn.Delay => cell with { Delay = 0 },
             CellColumn.Effect or CellColumn.Amount => cell with { Effect = TrackerCommand.None },
             _ => cell
         };
@@ -324,7 +333,7 @@ public sealed class PatternEdit : IPatternEdit
     {
         Taking(pattern, "quantising");
 
-        if (track < 0 || track >= pattern.TrackCount || grid <= 1) return 0;
+        if (track < 0 || track >= pattern.TrackCount || grid < 1) return 0;
 
         var placed = new TrackerCell[pattern.Lines];
         int moved = 0;
@@ -338,15 +347,20 @@ public sealed class PatternEdit : IPatternEdit
                 var cell = pattern[line, track, column];
                 if (cell.IsEmpty) continue;
 
-                int target = SnapLine(line, grid, pattern.Lines);
+                int target = Snapped(line + cell.Delay / (double)TrackerCell.DelaySteps, grid, pattern.Lines);
+                bool late = cell.Delay != 0;
 
-                if (!placed[target].IsEmpty)
-                    target = placed[line].IsEmpty ? line : NearestFree(placed, target);
+                cell = cell with { Delay = 0 };
+
+                if (cell.IsEmpty) continue;
+
+                if (!placed[target].IsEmpty && !(cell.Note.IsPlayable && placed[target] == BareOff))
+                    target = placed[line].IsEmpty ? line : NearestFree(placed, target, cell.Note.IsOff);
 
                 if (target < 0) continue;
 
                 placed[target] = cell;
-                if (target != line) moved++;
+                if (target != line || late) moved++;
             }
 
             for (int line = 0; line < pattern.Lines; line++)
@@ -357,11 +371,19 @@ public sealed class PatternEdit : IPatternEdit
     }
 
     /// <inheritdoc/>
-    public int SnapLine(int line, int grid, int lines)
-    {
-        if (grid <= 1 || lines <= 0) return Math.Clamp(line, 0, Math.Max(0, lines - 1));
+    public int SnapLine(int line, int grid, int lines) => Snapped(line, grid, lines);
 
-        int snapped = (int)Math.Round(line / (double)grid, MidpointRounding.AwayFromZero) * grid;
+    /// <summary>A note off and nothing beside it, which a note landing on it makes needless.</summary>
+    private static readonly TrackerCell BareOff = TrackerCell.Empty with { Note = Note.Off };
+
+    /// <summary><see cref="SnapLine"/> for a place between two lines, which a delay makes.</summary>
+    private static int Snapped(double at, int grid, int lines)
+    {
+        if (lines <= 0) return 0;
+
+        grid = Math.Max(1, grid);
+
+        int snapped = (int)Math.Round(at / grid, MidpointRounding.AwayFromZero) * grid;
 
         while (snapped > lines - 1) snapped -= grid;
 
@@ -369,8 +391,16 @@ public sealed class PatternEdit : IPatternEdit
     }
 
     /// <summary>The free line closest to where a cell wanted to go, or -1 when the track is full.</summary>
-    private static int NearestFree(TrackerCell[] placed, int wanted)
+    /// <param name="placed">The column as it stands.</param>
+    /// <param name="wanted">Where the cell wanted to go.</param>
+    /// <param name="later">Whether a later line comes first, which is what a note off needs to end the note it is for.</param>
+    private static int NearestFree(TrackerCell[] placed, int wanted, bool later)
     {
+        if (later)
+            for (int line = wanted + 1; line < placed.Length; line++)
+                if (placed[line].IsEmpty) return line;
+
+
         for (int distance = 1; distance < placed.Length; distance++)
         {
             int before = wanted - distance;

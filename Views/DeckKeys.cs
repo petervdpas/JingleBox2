@@ -154,7 +154,7 @@ public static class DeckKeys
 
     /// <summary>True when the keyboard is somewhere a key means something other than the transport.</summary>
     /// <param name="window">The window the key arrived on.</param>
-    private static bool Focused(InputElement window) =>
+    internal static bool Focused(InputElement window) =>
         (window as TopLevel ?? TopLevel.GetTopLevel(window))?.FocusManager?.GetFocusedElement() switch
         {
             TextBox => true,

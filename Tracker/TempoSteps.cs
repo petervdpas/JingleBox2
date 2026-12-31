@@ -1,9 +1,5 @@
-using System;
 using System.Linq;
-using JingleBox2.Midi;
-using JingleBox2.Midi.Enums;
 using JingleBox2.Tracker.Interfaces;
-using JingleBox2.Tracker.Records;
 
 namespace JingleBox2.Tracker;
 
@@ -22,30 +18,17 @@ public sealed class TempoSteps : ITempoSteps
 
         double songBpm = song.Timing.ClampedBpm;
 
-        var mapping = new ControlMapping
-        {
-            Kind = ControlKind.Mix,
-            Mix = MixControl.Tempo,
-            Scope = ControlScope.Fixed,
-            Track = TrackerPlayer.MasterStrip
-        };
-
-        var lane = song.Tempo ?? song.Lane(AutomationLane.For(mapping, TrackerPlayer.MasterStrip)!);
+        var lane = song.Tempo ?? song.Lane(TempoPoints.Made());
 
         if (line > 0)
         {
-            if (lane.Points.Count == 0) lane.Put(0, Share(songBpm));
+            if (lane.Points.Count == 0) lane.Put(0, TempoPoints.Share(songBpm));
 
-            double before = lane.ValueAt(line - 1) ?? Share(songBpm);
+            double before = lane.ValueAt(line - 1) ?? TempoPoints.Share(songBpm);
 
             if (!lane.Points.Any(point => point.Time == line - 1)) lane.Put(line - 1, before);
         }
 
-        lane.Put(line, Share(bpm));
+        lane.Put(line, TempoPoints.Share(bpm));
     }
-
-    /// <summary>A tempo as its share of the range a song allows, which is how a lane holds it.</summary>
-    private static double Share(double bpm) =>
-        (Math.Clamp(bpm, TrackerTiming.MinBpm, TrackerTiming.MaxBpm) - TrackerTiming.MinBpm)
-        / (TrackerTiming.MaxBpm - TrackerTiming.MinBpm);
 }

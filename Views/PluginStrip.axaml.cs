@@ -310,15 +310,10 @@ public partial class PluginStrip : UserControl
     /// An instrument of ours opens the designer's panel; a plugin opens its own interface. The
     /// window is the same window either way, because to the track they are the same thing.
     /// </remarks>
-    private void OnOpenInstrument(object? sender, RoutedEventArgs e)
+    /// <param name="instrument">What the track plays.</param>
+    /// <param name="owner">The window it opens over.</param>
+    public static void Open(PluginInstrumentViewModel instrument, Window owner)
     {
-        if (DataContext is not PluginChainViewModel chain) return;
-
-        var instrument = chain.Instrument;
-        if (instrument == null) return;
-
-        if (TopLevel.GetTopLevel(this) is not Window owner) return;
-
         if (instrument.MachineMissing)
         {
             _ = Missing(instrument);
@@ -342,6 +337,13 @@ public partial class PluginStrip : UserControl
         instrument.IsOpen = true;
 
         PluginWindow.Show(instrument, panel, instrument.Title, owner, () => instrument.Close());
+    }
+
+    /// <summary>The head of the strip was pressed.</summary>
+    private void OnOpenInstrument(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is PluginChainViewModel { Instrument: { } instrument }
+            && TopLevel.GetTopLevel(this) is Window owner) Open(instrument, owner);
     }
 
     /// <summary>
@@ -387,18 +389,25 @@ public partial class PluginStrip : UserControl
     /// </remarks>
     private void OnOpenDevice(object? sender, RoutedEventArgs e)
     {
-        if (sender is not Control control) return;
-        if (TopLevel.GetTopLevel(this) is not Window owner) return;
-        if (control.DataContext is ViewModels.Interfaces.IChainSlot { IsBypassed: true }) return;
+        if (sender is Control { DataContext: ViewModels.Interfaces.IChainSlot device }
+            && TopLevel.GetTopLevel(this) is Window owner) Open(device, owner);
+    }
 
-        if (control.DataContext is PluginSlotViewModel plugin)
+    /// <summary>Opens one effect of a chain. One that is switched off stays shut.</summary>
+    /// <param name="device">The effect.</param>
+    /// <param name="owner">The window it opens over.</param>
+    public static void Open(ViewModels.Interfaces.IChainSlot device, Window owner)
+    {
+        if (device.IsBypassed) return;
+
+        if (device is PluginSlotViewModel plugin)
         {
             PluginWindow.Show(plugin, owner);
 
             return;
         }
 
-        if (control.DataContext is SoundEffectViewModel ours) SoundEffectWindow.Show(ours, owner);
+        if (device is SoundEffectViewModel ours) SoundEffectWindow.Show(ours, owner);
     }
 
     /// <summary>

@@ -32,7 +32,7 @@ public interface INoteEdit
     IReadOnlyList<RollChange> Legato(IReadOnlyList<RollNote> notes);
 
     /// <summary>Every note that is sounding on a line cut in two there.</summary>
-    /// <remarks>The second half plays the same key as loud, without the first half's command.</remarks>
+    /// <remarks>The second half plays the same key as loud, without the first half's command unless that is one it does all the time it is held.</remarks>
     /// <param name="notes">The notes.</param>
     /// <param name="line">The line the second half starts on.</param>
     IReadOnlyList<RollChange> Split(IReadOnlyList<RollNote> notes, int line);

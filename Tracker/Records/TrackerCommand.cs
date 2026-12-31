@@ -68,6 +68,12 @@ public readonly record struct TrackerCommand(char Command, int Parameter)
     /// <summary>True when the column is blank.</summary>
     public bool IsNone => Command == NoCommand;
 
+    /// <summary>
+    /// True for one that acts on its own line only, so a note that is to do it all the time it is
+    /// held has it on every line.
+    /// </summary>
+    public bool IsPerLine => Command is Retrigger or Arpeggio;
+
     /// <summary>True for one of the letters this names.</summary>
     public bool IsKnown => Command is SetVolume or SetPan or Retrigger or Arpeggio or Delay or Cut or Glide or Offset;
 

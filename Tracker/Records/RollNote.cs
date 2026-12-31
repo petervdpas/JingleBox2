@@ -25,14 +25,32 @@ namespace JingleBox2.Tracker.Records;
 /// Whether nothing in the pattern ends it, so it goes on sounding past the last line until the
 /// next note in its column.
 /// </param>
+/// <param name="EndDelay">
+/// How far into the line it ends on it is still held, in 256ths of a line: the delay of whatever
+/// ends it.
+/// </param>
+/// <param name="Lasts">
+/// Whether its command is one that acts on its own line only and is written on every line the note
+/// is held, so the note does it from start to end however long it is made.
+/// </param>
 public readonly record struct RollNote(
-    int Line, int Length, int Column, TrackerCell Cell, int Instrument, int Volume, bool Open)
+    int Line, int Length, int Column, TrackerCell Cell, int Instrument, int Volume, bool Open, int EndDelay = 0,
+    bool Lasts = false)
 {
     /// <summary>The key it plays.</summary>
     public Note Note => Cell.Note;
 
     /// <summary>The first line it is no longer held on.</summary>
     public int End => Line + Length;
+
+    /// <summary>Where it really starts, in lines, its delay counted.</summary>
+    public double Begins => Line + Cell.Delay / (double)TrackerCell.DelaySteps;
+
+    /// <summary>Where it really stops, in lines, the delay of what ends it counted.</summary>
+    public double Stops => End + EndDelay / (double)TrackerCell.DelaySteps;
+
+    /// <summary>The same note starting exactly on its line and ending exactly on one.</summary>
+    public RollNote OnLines => this with { Cell = Cell with { Delay = 0 }, EndDelay = 0 };
 
     /// <summary>Whether any line of it falls inside that stretch.</summary>
     /// <param name="line">Where the stretch starts.</param>

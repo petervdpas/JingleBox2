@@ -16,24 +16,30 @@ public sealed class NoteEdit : INoteEdit
 
         return Changed(notes, note =>
         {
-            int line = (int)Math.Round(note.Line / (double)step, MidpointRounding.AwayFromZero) * step;
+            int line = (int)Math.Round(note.Begins / step, MidpointRounding.AwayFromZero) * step;
 
             if (line >= lines) line = (lines - 1) / step * step;
 
-            return note with { Line = line, Length = note.Open ? lines - line : Math.Clamp(note.Length, 1, lines - line) };
+            int length = (int)Math.Round(note.Stops - note.Begins, MidpointRounding.AwayFromZero);
+
+            return note.OnLines with { Line = line, Length = note.Open ? lines - line : Math.Clamp(length, 1, lines - line) };
         });
     }
 
     /// <inheritdoc/>
     public IReadOnlyList<RollChange> Longer(IReadOnlyList<RollNote> notes, int by, int lines) => Changed(notes, note =>
-        note with { Length = Math.Clamp(note.Length + by, 1, Math.Max(1, lines - note.Line)) });
+        note with { Length = Math.Clamp(note.Length + by, 1, Math.Max(1, lines - note.Line)), EndDelay = 0 });
 
     /// <inheritdoc/>
     public IReadOnlyList<RollChange> Legato(IReadOnlyList<RollNote> notes) => Changed(notes, note =>
     {
         var later = notes.Where(other => other.Line > note.Line).ToList();
 
-        return later.Count == 0 ? note : note with { Length = later.Min(other => other.Line) - note.Line, Open = false };
+        if (later.Count == 0) return note;
+
+        var next = later.MinBy(other => other.Begins);
+
+        return note with { Length = next.Line - note.Line, Open = false, EndDelay = next.Cell.Delay };
     });
 
     /// <inheritdoc/>
@@ -41,12 +47,12 @@ public sealed class NoteEdit : INoteEdit
         .Where(note => line > note.Line && line < note.End)
         .SelectMany(note => new[]
         {
-            new RollChange(note, note with { Length = line - note.Line, Open = false }),
+            new RollChange(note, note with { Length = line - note.Line, Open = false, EndDelay = 0 }),
             new RollChange(null, note with
             {
                 Line = line,
                 Length = note.End - line,
-                Cell = TrackerCell.Empty with { Note = note.Note }
+                Cell = TrackerCell.Empty with { Note = note.Note, Effect = note.Lasts ? note.Cell.Effect : TrackerCommand.None }
             })
         }).ToList();
 
@@ -55,11 +61,11 @@ public sealed class NoteEdit : INoteEdit
         .GroupBy(note => note.Note).Where(key => key.Count() > 1)
         .SelectMany(key =>
         {
-            var first = key.MinBy(note => note.Line);
-            var last = key.MaxBy(note => note.End);
+            var first = key.MinBy(note => note.Begins);
+            var last = key.MaxBy(note => note.Stops);
 
             return key.Select(note => new RollChange(note, note.SamePlace(first)
-                ? first with { Length = last.End - first.Line, Open = last.Open }
+                ? first with { Length = last.End - first.Line, Open = last.Open, EndDelay = last.EndDelay }
                 : null));
         }).ToList();
 

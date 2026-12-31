@@ -492,9 +492,9 @@ public sealed class SongLanes : ThemedControl
                     : new SolidColorBrush(ThemePalette.Shade(colour, 0.55));
 
                 foreach (var note in notes)
-                    context.FillRectangle(ink, new Rect(where.X + note.Line * LineWidth,
+                    context.FillRectangle(ink, new Rect(where.X + note.Begins * LineWidth,
                         centre - (note.Note.Semitone - middle) / span * room - 1.5,
-                        Math.Max(1.5, note.Length * LineWidth - 1), 3));
+                        Math.Max(1.5, (note.Stops - note.Begins) * LineWidth - 1), 3));
             }
         }
 

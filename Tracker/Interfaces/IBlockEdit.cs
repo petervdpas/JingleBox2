@@ -116,6 +116,12 @@ public interface IBlockEdit
     /// <returns>The block as it is now.</returns>
     SongBlock Trim(Song song, SongBlock block, int start);
 
+    /// <summary>Moves the notes in a block up or down. An audio block has none and stays as it is.</summary>
+    /// <param name="song">The song.</param>
+    /// <param name="block">The block.</param>
+    /// <param name="semitones">How far up, negative for down.</param>
+    void Transpose(Song song, SongBlock block, int semitones);
+
     /// <summary>Whether a note held to the end of a slot is ended by the first line of what follows.</summary>
     /// <param name="song">The song.</param>
     /// <param name="slot">The slot.</param>

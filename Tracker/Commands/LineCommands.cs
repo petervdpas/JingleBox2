@@ -61,14 +61,18 @@ public sealed class LineCommands : ILineCommands
     /// its resting pitch is put back, unless this line starts a new note there, which begins at its
     /// own pitch anyway. Then the line's own cells.
     ///
-    /// Sorted by tick and nothing else, so events on one tick stay in the order they were written,
+    /// A cell with a delay is moved as a whole: what its command spreads is counted from where the
+    /// cell happens, and the command is told only the ticks left after that, so nothing of it
+    /// reaches the next line.
+    ///
+    /// Sorted by moment and nothing else, so events on one tick stay in the order they were written,
     /// which is what lets a cut at tick nought come after the note it cuts.
     /// </remarks>
     public IReadOnlyList<TickEvent> Ticks(IReadOnlyList<TrackerEvent> line)
     {
         var spread = new List<TickEvent>(line.Count);
         var written = new HashSet<(int, int)>(line.Select(e => (e.Track, e.Column)));
-        var struck = new HashSet<(int, int)>(line.Where(e => e.Kind == TrackerEventKind.Trigger).Select(e => (e.Track, e.Column)));
+        var struck = new HashSet<(int, int)>(line.Where(e => e.Kind == TrackerEventKind.Trigger && e.Delay == 0).Select(e => (e.Track, e.Column)));
         var carried = new HashSet<(int, int)>();
 
         foreach (var (at, voice) in _voices)
@@ -100,19 +104,24 @@ public sealed class LineCommands : ILineCommands
         foreach (var e in line)
         {
             var voice = Voice((e.Track, e.Column));
+            double late = Math.Clamp(e.Delay, 0, TrackerCell.MaxDelay) * TicksPerLine / (double)TrackerCell.DelaySteps;
+            int first = spread.Count;
 
             if (!e.Effect.IsNone && _commands.TryGetValue(e.Effect.Command, out var command))
             {
-                command.Spread(e, voice, TicksPerLine, spread);
+                command.Spread(e, voice, Math.Max(1, (int)Math.Ceiling(TicksPerLine - late)), spread);
             }
             else
             {
                 voice.Take(e);
                 spread.Add(new TickEvent(0, e));
             }
+
+            if (late > 0)
+                for (int at = first; at < spread.Count; at++) spread[at] = spread[at] with { Late = late };
         }
 
-        var ordered = spread.OrderBy(one => one.Tick).ToArray();
+        var ordered = spread.OrderBy(one => one.Moment).ToArray();
         var last = new Dictionary<(int, int), float>();
 
         foreach (var one in ordered)
